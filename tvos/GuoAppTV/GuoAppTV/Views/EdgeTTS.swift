@@ -82,7 +82,7 @@ actor EdgeTTS {
     }
 
     private static func cacheName(text: String, voice: String) -> String {
-        let digest = SHA256.hash(data: Data("\(voice)|\(text)".utf8))
+        let digest = SHA256.hash(data: Data("v2|\(voice)|\(text)".utf8))
         let hex = digest.map { String(format: "%02x", $0) }.joined()
         return "\(hex).mp3"
     }
@@ -127,7 +127,7 @@ actor EdgeTTS {
     private static func receiveAudio(_ ws: URLSessionWebSocketTask, text: String, voice: String) async throws -> Data {
         let config = "Content-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n"
             + "{\"context\":{\"synthesis\":{\"audio\":{\"metadataoptions\":{\"sentenceBoundaryEnabled\":\"false\",\"wordBoundaryEnabled\":\"false\"},"
-            + "\"outputFormat\":\"audio-24khz-48kbitrate-mono-mp3\"}}}}"
+            + "\"outputFormat\":\"audio-24khz-96kbitrate-mono-mp3\"}}}}"
         try await ws.send(.string(config))
 
         let escaped = text
@@ -149,10 +149,12 @@ actor EdgeTTS {
                 guard frame.count > 2 else { continue }
                 let headerLen = Int(frame[0]) << 8 | Int(frame[1])
                 let offset = 2 + headerLen
-                if offset < frame.count {
-                    guard frame.count - offset <= maxCacheBytes - audio.count else { throw URLError(.dataLengthExceedsMaximum) }
-                    audio.append(frame[offset...])
-                }
+                guard offset < frame.count,
+                      let header = String(data: frame[2..<offset], encoding: .utf8),
+                      header.contains("Path:audio")
+                else { continue }
+                guard frame.count - offset <= maxCacheBytes - audio.count else { throw URLError(.dataLengthExceedsMaximum) }
+                audio.append(frame[offset...])
             case .string(let payload):
                 if payload.contains("Path:turn.end") { return audio }
             @unknown default:

@@ -46,7 +46,12 @@ final class TitleSpeaker {
 
     private func playAudio(_ data: Data) -> Bool {
         stopPlaybackOnly()
-        guard let audio = try? AVAudioPlayer(data: data), audio.play() else { return false }
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers])
+        try? session.setActive(true)
+        guard let audio = try? AVAudioPlayer(data: data) else { return false }
+        audio.prepareToPlay()
+        guard audio.play() else { return false }
         player = audio
         return true
     }
