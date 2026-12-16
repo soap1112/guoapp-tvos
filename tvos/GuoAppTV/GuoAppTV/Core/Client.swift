@@ -137,21 +137,37 @@ actor CoreClient {
         return playbackSequence
     }
 
+    private var initTask: Task<Bool, Error>?
+
     /// 初始化核心。返回核心编译时是否包含全部站源（--all-sources）。
     func initialize() async throws -> Bool {
         if initialized { return allSources }
-        // tvOS 沙盒：真机上 Documents / Application Support 只读，只有
-        // Caches 与 tmp 可写。核心的数据目录必须放在 Caches；代价是
-        // 系统在存储不足时可能回收 Caches（缓存、海报、进度会丢失，
-        // 属于 tvOS 的固有约束，下载等功能也因此不做）。
-        let directory = FileManager.default.urls(
-            for: .cachesDirectory, in: .userDomainMask
-        ).first ?? FileManager.default.temporaryDirectory
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let data = try await call(["action": "initialize", "directory": directory.path])
-        allSources = data["allSources"] as? Bool ?? false
-        initialized = true
-        return allSources
+        if let existing = initTask {
+            return try await existing.value
+        }
+        let task = Task<Bool, Error> {
+            // tvOS 沙盒：真机上 Documents / Application Support 只读，只有
+            // Caches 与 tmp 可写。核心的数据目录必须放在 Caches；代价是
+            // 系统在存储不足时可能回收 Caches（缓存、海报、进度会丢失，
+            // 属于 tvOS 的固有约束，下载等功能也因此不做）。
+            let directory = FileManager.default.urls(
+                for: .cachesDirectory, in: .userDomainMask
+            ).first ?? FileManager.default.temporaryDirectory
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let data = try await self.call(["action": "initialize", "directory": directory.path])
+            return data["allSources"] as? Bool ?? false
+        }
+        initTask = task
+        do {
+            let result = try await task.value
+            allSources = result
+            initialized = true
+            initTask = nil
+            return result
+        } catch {
+            initTask = nil
+            throw error
+        }
     }
 
     private(set) var allSources = false

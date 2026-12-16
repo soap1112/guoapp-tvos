@@ -57,7 +57,7 @@ func (d *Downloader) huangguoDiscoveredMirrors(ctx context.Context) []string {
 	if len(hosts) > 0 {
 		huangguoDiscovered = hosts
 		huangguoDiscoverNext = time.Now().Add(huangguoDiscoverSuccessTTL)
-	} else {
+	} else if ctx.Err() == nil {
 		huangguoDiscoverNext = time.Now().Add(huangguoDiscoverRetryTTL)
 	}
 	return huangguoDiscovered

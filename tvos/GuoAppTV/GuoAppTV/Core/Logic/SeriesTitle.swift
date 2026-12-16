@@ -74,7 +74,12 @@ struct SeriesTitle: Equatable, Sendable {
                 if digit > maximumPart { return nil }
                 continue
             }
-            let value = character == "百" ? 100 : 10
+            let value: Int
+            switch character {
+            case "百": value = 100
+            case "十": value = 10
+            default: return nil
+            }
             if value >= previous || digit > 9 { return nil }
             number += max(digit, 1) * value
             digit = 0

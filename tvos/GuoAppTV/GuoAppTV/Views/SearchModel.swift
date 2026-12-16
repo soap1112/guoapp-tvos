@@ -58,12 +58,13 @@ final class SearchModel: ObservableObject {
                 // 没凑够 14 部（或一部都没有）：下次进页面再试（一部都没有时页面上有提示和重试）。
                 if !SearchCopy.cachedIsEnough(popular.count) { popularSource = nil }
             } catch is CancellationError {
-                popularSource = nil
+                return
             } catch {
                 guard !Task.isCancelled else { return }
                 popularError = UserFacingError.message(for: error)
                 popularSource = nil
             }
+            guard !Task.isCancelled else { return }
             popularLoading = false
         }
     }

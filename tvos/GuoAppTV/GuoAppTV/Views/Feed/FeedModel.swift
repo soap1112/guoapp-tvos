@@ -55,6 +55,8 @@ final class FeedModel: ObservableObject {
     /// 没有缓存（第一次启动）时照旧等新推荐回来，期间显示骨架。
     func load(source: String, force: Bool = true) async {
         refreshTask?.cancel()
+        refreshTask = nil
+        refreshing = false
         paginationTask?.cancel()
         if self.source != source {
             pendingNearEnd = false

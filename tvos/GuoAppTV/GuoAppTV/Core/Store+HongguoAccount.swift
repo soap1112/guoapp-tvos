@@ -81,8 +81,8 @@ extension Store {
         let bookId = Self.hongguoBookId(for: drama)
         guard !bookId.isEmpty else { return }
         let vid = (episode.requestJSON()["vid"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? episode.id
-        let positionMs = max(Int(position * 1000), 0)
-        let durationMs = max(Int(duration * 1000), 0)
+        let positionMs = position.isFinite ? max(Int(position * 1000), 0) : 0
+        let durationMs = duration.isFinite ? max(Int(duration * 1000), 0) : 0
         let count = max(episodeCount, episode.number)
 
         Task {

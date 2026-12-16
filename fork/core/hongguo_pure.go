@@ -46,9 +46,13 @@ var hgPureState = struct {
 	rejected      map[string]bool
 	blockedUntil  time.Time
 	registerAfter time.Time
+}{rejected: map[string]bool{}}
+
+var hgPureClockState = struct {
+	sync.Mutex
 	clockOffsetMS int64
 	clockAfter    time.Time
-}{rejected: map[string]bool{}}
+}{}
 
 func hongguoBasicSignHeaders(params string, body []byte) map[string]string {
 	ts := time.Now().Unix()
@@ -191,7 +195,6 @@ func (downloader *Downloader) registerHongguoPureDevice(ctx context.Context) (ho
 
 func (downloader *Downloader) ensureHongguoPureIdentity(ctx context.Context, failedID string) (hongguoPureIdentity, error) {
 	hgPureState.Lock()
-	defer hgPureState.Unlock()
 	if failedID != "" {
 		hgPureState.rejected[failedID] = true
 		if hgPureState.identity != nil && hgPureState.identity.DeviceID == failedID {
@@ -199,12 +202,17 @@ func (downloader *Downloader) ensureHongguoPureIdentity(ctx context.Context, fai
 		}
 	}
 	if id := hgPureState.identity; id != nil && id.usable() && !hgPureState.rejected[id.DeviceID] && id.DeviceID != failedID {
+		hgPureState.Unlock()
 		return *id, nil
 	}
 	if time.Now().Before(hgPureState.blockedUntil) {
+		hgPureState.Unlock()
 		return hongguoPureIdentity{}, errors.New("红果播放器设备注册冷却中，请稍后重试")
 	}
-	if wait := time.Until(hgPureState.registerAfter); wait > 0 {
+	wait := time.Until(hgPureState.registerAfter)
+	hgPureState.Unlock()
+
+	if wait > 0 {
 		select {
 		case <-time.After(wait):
 		case <-ctx.Done():
@@ -212,8 +220,13 @@ func (downloader *Downloader) ensureHongguoPureIdentity(ctx context.Context, fai
 		}
 	}
 	id, err := downloader.registerHongguoPureDevice(ctx)
+
+	hgPureState.Lock()
+	defer hgPureState.Unlock()
 	if err != nil {
-		hgPureState.blockedUntil = time.Now().Add(30 * time.Second)
+		if ctx.Err() == nil {
+			hgPureState.blockedUntil = time.Now().Add(30 * time.Second)
+		}
 		return hongguoPureIdentity{}, err
 	}
 	hgPureState.identity = &id
@@ -222,15 +235,15 @@ func (downloader *Downloader) ensureHongguoPureIdentity(ctx context.Context, fai
 }
 
 func (downloader *Downloader) hongguoPureSigningMillis(ctx context.Context) int64 {
-	hgPureState.Lock()
+	hgPureClockState.Lock()
 	now := time.Now()
-	if now.Before(hgPureState.clockAfter) {
-		offset := hgPureState.clockOffsetMS
-		hgPureState.Unlock()
+	if now.Before(hgPureClockState.clockAfter) {
+		offset := hgPureClockState.clockOffsetMS
+		hgPureClockState.Unlock()
 		return now.UnixMilli() + offset
 	}
-	hgPureState.clockAfter = now.Add(60 * time.Second)
-	hgPureState.Unlock()
+	hgPureClockState.clockAfter = now.Add(60 * time.Second)
+	hgPureClockState.Unlock()
 	start := time.Now()
 	if request, err := http.NewRequestWithContext(ctx, http.MethodHead, "https://"+hongguoPureHost+hongguoPureVideoPath, nil); err == nil {
 		request.Header.Set("User-Agent", hongguoPureUA)
@@ -242,17 +255,17 @@ func (downloader *Downloader) hongguoPureSigningMillis(ctx context.Context) int6
 			if status >= 200 && status < 500 && received.Sub(start) <= 10*time.Second && (age == "" || age == "0") && date != "" {
 				if server, err := http.ParseTime(date); err == nil {
 					offset := server.UnixMilli() + 500 - (start.UnixMilli()+received.UnixMilli())/2
-					hgPureState.Lock()
-					hgPureState.clockOffsetMS = offset
-					hgPureState.clockAfter = received.Add(300 * time.Second)
-					hgPureState.Unlock()
+					hgPureClockState.Lock()
+					hgPureClockState.clockOffsetMS = offset
+					hgPureClockState.clockAfter = received.Add(300 * time.Second)
+					hgPureClockState.Unlock()
 				}
 			}
 		}
 	}
-	hgPureState.Lock()
-	offset := hgPureState.clockOffsetMS
-	hgPureState.Unlock()
+	hgPureClockState.Lock()
+	offset := hgPureClockState.clockOffsetMS
+	hgPureClockState.Unlock()
 	return time.Now().UnixMilli() + offset
 }
 
@@ -359,6 +372,9 @@ func hongguoPureParseMedia(content []byte, entryKey string) (providerMedia, erro
 	}
 	entry := data
 	if entryKey != "" {
+		if wrapped := mapValue(data, "1004"); wrapped != nil {
+			data = wrapped
+		}
 		entry = mapValue(data, entryKey)
 		if entry == nil {
 			return providerMedia{}, errors.New("红果播放接口缺少请求的分集")

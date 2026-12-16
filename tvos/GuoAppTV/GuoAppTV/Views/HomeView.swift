@@ -300,7 +300,7 @@ struct HomeView: View {
                 warning = result.warning
             }
         } catch {
-            guard loads.isCurrent(generation) else { return }
+            guard !Task.isCancelled, !(error is CancellationError), loads.isCurrent(generation) else { return }
             self.error = error.localizedDescription
         }
         showingSaved = false

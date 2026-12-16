@@ -77,7 +77,9 @@ final class PlayerController: NSObject, ObservableObject {
     nonisolated let eventQueue = DispatchQueue(label: "com.duanju.guoapp.tv.mpv-events")
 
     private var mpv: OpaquePointer?
-    private var wakeupContext: UnsafeMutablePointer<MpvWakeupContext>?
+    /// 仅在 eventQueue 上读写，防止 destroyMpv 后晚到的 drainEvents 访问已释放句柄。
+    private nonisolated(unsafe) var activeHandle: OpaquePointer?
+    private nonisolated(unsafe) var wakeupContext: UnsafeMutablePointer<MpvWakeupContext>?
     private var surface: PlayerHostContainerView?
     private var currentURL: URL?
     private var hasDecryptionKey = false
@@ -86,13 +88,32 @@ final class PlayerController: NSObject, ObservableObject {
     private var pendingPlay: (plan: PlaybackPlan, start: Double, danmakuEnabled: Bool, speed: Double, enhancement: Bool)?
     private let overlay = DanmakuOverlayView()
     private let danmaku = DanmakuEngine()
-    private var progressTimer: Timer?
-    private var backgroundObservers: [NSObjectProtocol] = []
+    private nonisolated(unsafe) var progressTimer: Timer?
+    private nonisolated(unsafe) var backgroundObservers: [NSObjectProtocol] = []
     private var backgroundObserversInstalled = false
     private var wasPlayingBeforeBackground = false
     /// stop()（退出播放页）之后不再起播：仍在解析中的异步加载晚回来时直接忽略，
     /// 避免已离开的页面在后台起一个没人管、也没人销毁的 mpv 句柄。
     private var stopped = false
+
+    deinit {
+        progressTimer?.invalidate()
+        for observer in backgroundObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        eventQueue.sync {
+            if let handle = activeHandle {
+                activeHandle = nil
+                mpv_set_wakeup_callback(handle, nil, nil)
+                mpv_terminate_destroy(handle)
+            }
+        }
+        if let contextPointer = wakeupContext {
+            contextPointer.deinitialize(count: 1)
+            contextPointer.deallocate()
+            wakeupContext = nil
+        }
+    }
 
     /// SwiftUI 可以重建外层容器；同一个播放器始终使用同一个渲染视图和 Metal 层。
     func attach(to container: UIView) {
@@ -381,6 +402,9 @@ final class PlayerController: NSObject, ObservableObject {
             controller: Unmanaged.passUnretained(self), handle: MpvHandle(raw: handle)
         ))
         wakeupContext = contextPointer
+        eventQueue.sync {
+            activeHandle = handle
+        }
         mpv_set_wakeup_callback(handle, mpvWakeup, contextPointer)
         command(["loadfile", url.absoluteString, "replace"])
         isPaused = getFlag("pause")
@@ -396,8 +420,9 @@ final class PlayerController: NSObject, ObservableObject {
         guard let handle = mpv else { return }
         mpv = nil
         mpv_set_wakeup_callback(handle, nil, nil)
-        // 同步等事件队列排空，保证没有 drain 正在用该句柄，再销毁。
+        // 同步等事件队列排空，置空 activeHandle 后再销毁，防止晚到的 drainEvents 访问已释放句柄。
         eventQueue.sync {
+            activeHandle = nil
             mpv_terminate_destroy(handle)
         }
         if let contextPointer = wakeupContext {
@@ -412,6 +437,7 @@ final class PlayerController: NSObject, ObservableObject {
     /// 排空挂起的 mpv 事件；只处理播完 / 失败，其余忽略。
     /// wait_event 超时 0 = 立即返回，不阻塞。
     nonisolated func drainEvents(handle: OpaquePointer) {
+        guard handle == activeHandle else { return }
         while true {
             guard let event = mpv_wait_event(handle, 0) else { return }
             let eventId = event.pointee.event_id

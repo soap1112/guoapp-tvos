@@ -155,8 +155,7 @@ final class PlaybackSession: ObservableObject, Identifiable {
             warmTask?.cancel()
             warmTask = nil
             if let cached {
-                plan = cached
-                planGeneration = prefetchedGeneration
+                replacePlan(with: cached, generation: prefetchedGeneration)
                 controller.play(plan: cached, start: startPosition, danmakuEnabled: danmakuEnabled, speed: playbackSpeed, enhancement: videoEnhancement)
                 return
             }
@@ -171,13 +170,22 @@ final class PlaybackSession: ObservableObject, Identifiable {
                 Task { try? await CoreClient.shared.release(session: resolved.session) }
                 return
             }
-            plan = resolved
-            planGeneration = generation
+            replacePlan(with: resolved, generation: generation)
             controller.play(plan: resolved, start: startPosition, danmakuEnabled: danmakuEnabled, speed: playbackSpeed, enhancement: videoEnhancement)
         } catch {
             guard !Task.isCancelled, gen == loadGeneration else { return }
             DiagnosticLog.record("resolve failed: \(error.localizedDescription)")
             self.error = error.localizedDescription
+        }
+    }
+
+    private func replacePlan(with next: PlaybackPlan, generation: GatewayGeneration? = nil) {
+        if let oldSession = plan?.session, oldSession != next.session {
+            Task { try? await CoreClient.shared.release(session: oldSession) }
+        }
+        plan = next
+        if let generation {
+            planGeneration = generation
         }
     }
 
@@ -235,7 +243,7 @@ final class PlaybackSession: ObservableObject, Identifiable {
                     Task { try? await CoreClient.shared.release(session: next.session) }
                     return
                 }
-                self.plan = next
+                replacePlan(with: next)
                 controller.play(plan: next, start: 0, danmakuEnabled: danmakuEnabled, speed: playbackSpeed, enhancement: videoEnhancement)
             } catch {
                 guard gen == loadGeneration else { return }
