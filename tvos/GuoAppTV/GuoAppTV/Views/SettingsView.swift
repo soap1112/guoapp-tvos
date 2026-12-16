@@ -341,10 +341,11 @@ struct SettingsView: View {
     }
 
     private static let speechLanguageOptions: [(code: String, label: String)] = [
-        ("zh-CN", "普通话"),
-        ("zh-HK", "粤语"),
-        ("zh-TW", "台湾国语"),
-        ("en-US", "英语")
+        ("zh-CN", "普通话（晓晓）"),
+        ("zh-CN-male", "普通话（云希男声）"),
+        ("zh-HK", "粤语（晓曼）"),
+        ("zh-TW", "台湾国语（晓臻）"),
+        ("en-US", "英语（Jenny）")
     ]
 
     private static func speechLanguageLabel(_ code: String) -> String {

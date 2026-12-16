@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import SwiftUI
 
 /// 推荐页（YouTube 风格海报墙）：整屏展示推荐短剧网格，零自动预览，
@@ -222,6 +223,7 @@ struct FeedHeroView: View {
 final class TitleSpeaker {
     static let shared = TitleSpeaker()
     private let synthesizer = AVSpeechSynthesizer()
+    private var player: AVAudioPlayer?
     private var speakTask: Task<Void, Never>?
 
     func schedule(_ text: String) {
@@ -233,22 +235,128 @@ final class TitleSpeaker {
         speakTask = Task {
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
-            speak(text, language: language)
+            if let data = await EdgeTTS.synthesize(text: text, code: language), !Task.isCancelled {
+                playAudio(data)
+            } else if !Task.isCancelled {
+                speakFallback(text, language: language == "zh-CN-male" ? "zh-CN" : language)
+            }
         }
     }
 
-    func speak(_ text: String, language: String) {
+    func stop() {
+        speakTask?.cancel()
+        speakTask = nil
+        player?.stop()
+        player = nil
+        if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+    }
+
+    private func playAudio(_ data: Data) {
+        player?.stop()
+        guard let audio = try? AVAudioPlayer(data: data) else { return }
+        audio.prepareToPlay()
+        audio.play()
+        player = audio
+    }
+
+    private func speakFallback(_ text: String, language: String) {
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = AVSpeechSynthesisVoice(language: language)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         synthesizer.speak(utterance)
     }
+}
 
-    func stop() {
-        speakTask?.cancel()
-        speakTask = nil
-        if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+private enum EdgeTTS {
+    private static let clientParts = ["6A5AA1D4EAFF4E9F", "B37E23D68491D6F4"]
+    private static var clientKey: String { clientParts.joined() }
+    private static let cacheDir: URL = {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("TitleTTS", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }()
+
+    static func synthesize(text: String, code: String) async -> Data? {
+        let voice = voiceName(for: code)
+        let cacheURL = cacheFile(text: text, voice: voice)
+        if let cached = try? Data(contentsOf: cacheURL), !cached.isEmpty { return cached }
+        guard let audio = try? await fetchFromEdge(text: text, voice: voice), !audio.isEmpty else { return nil }
+        try? audio.write(to: cacheURL, options: .atomic)
+        return audio
+    }
+
+    private static func voiceName(for code: String) -> String {
+        switch code {
+        case "zh-CN-male": return "zh-CN-YunxiNeural"
+        case "zh-HK": return "zh-HK-HiuMaanNeural"
+        case "zh-TW": return "zh-TW-HsiaoChenNeural"
+        case "en-US": return "en-US-JennyNeural"
+        default: return "zh-CN-XiaoxiaoNeural"
+        }
+    }
+
+    private static func cacheFile(text: String, voice: String) -> URL {
+        let digest = SHA256.hash(data: Data("\(voice)|\(text)".utf8))
+        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        return cacheDir.appendingPathComponent("\(hex).mp3")
+    }
+
+    private static func makeGEC() -> String {
+        let unix = Int64(Date().timeIntervalSince1970)
+        var ticks = unix + 11_644_473_600
+        ticks -= ticks % 300
+        ticks *= 10_000_000
+        let digest = SHA256.hash(data: Data("\(ticks)\(clientKey)".utf8))
+        return digest.map { String(format: "%02X", $0) }.joined()
+    }
+
+    private static func fetchFromEdge(text: String, voice: String) async throws -> Data {
+        let connID = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let gec = makeGEC()
+        let urlString = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1"
+            + "?TrustedClientToken=\(clientKey)&Sec-MS-GEC=\(gec)"
+            + "&Sec-MS-GEC-Version=1-130.0.2849.68&ConnectionId=\(connID)"
+        var request = URLRequest(url: URL(string: urlString)!)
+        request.setValue("chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold", forHTTPHeaderField: "Origin")
+        request.setValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Edg/130.0.0.0", forHTTPHeaderField: "User-Agent")
+
+        let ws = URLSession.shared.webSocketTask(with: request)
+        ws.resume()
+        defer { ws.cancel(with: .normalClosure, reason: nil) }
+
+        let config = "Content-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n"
+            + "{\"context\":{\"synthesis\":{\"audio\":{\"metadataoptions\":{\"sentenceBoundaryEnabled\":\"false\",\"wordBoundaryEnabled\":\"false\"},"
+            + "\"outputFormat\":\"audio-24khz-48kbitrate-mono-mp3\"}}}}"
+        try await ws.send(.string(config))
+
+        let escaped = text
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+        let reqID = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let ssml = "X-RequestId:\(reqID)\r\nContent-Type:application/ssml+xml\r\nPath:ssml\r\n\r\n"
+            + "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='zh-CN'>"
+            + "<voice name='\(voice)'><prosody pitch='+0Hz' rate='+0%' volume='+0%'>\(escaped)</prosody></voice></speak>"
+        try await ws.send(.string(ssml))
+
+        var audio = Data()
+        while !Task.isCancelled {
+            let message = try await ws.receive()
+            switch message {
+            case .data(let frame):
+                guard frame.count > 2 else { continue }
+                let headerLen = Int(frame[0]) << 8 | Int(frame[1])
+                let offset = 2 + headerLen
+                if offset < frame.count { audio.append(frame[offset...]) }
+            case .string(let payload):
+                if payload.contains("Path:turn.end") { return audio }
+            @unknown default:
+                break
+            }
+        }
+        return audio
     }
 }
 
