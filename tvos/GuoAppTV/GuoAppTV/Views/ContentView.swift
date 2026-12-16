@@ -3,6 +3,8 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var store: Store
+    @State private var showLoginPrompt = false
+    @State private var promptedLogin = false
 
     var body: some View {
         ZStack {
@@ -22,11 +24,19 @@ struct ContentView: View {
             await appState.bootstrap()
             if appState.initialized {
                 await store.syncHongguoAccountToCore()
+                if store.hongguoAccount == nil && !promptedLogin {
+                    promptedLogin = true
+                    showLoginPrompt = true
+                }
                 await store.syncHongguoCloudHistory()
                 Task.detached(priority: .background) {
                     DiskCacheCleaner.clean()
                 }
             }
+        }
+        .sheet(isPresented: $showLoginPrompt) {
+            HongguoLoginView()
+                .environmentObject(store)
         }
         // 「App 挂起后任何一集都播不了」：回到前台时恢复核心的本机播放服务，并记进诊断日志。
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
