@@ -1,0 +1,192 @@
+diff --git a/native/core/app_recommendations.go b/native/core/app_recommendations.go
+index fbad9ce..c2cc169 100644
+--- a/native/core/app_recommendations.go
++++ b/native/core/app_recommendations.go
+@@ -29,6 +29,98 @@ func (engine *nativeEngine) cachedRecommendations(genre string) (nativeCatalogRe
+ 	return result, nil
+ }
+ 
++func collectFreshRecommendations(previous, sourceCatalog []nativeDrama, dramas []Drama) []nativeDrama {
++	seen := make(map[string]bool, len(previous))
++	for _, drama := range previous {
++		seen[drama.ID] = true
++	}
++	known := make(map[string]nativeDrama, len(sourceCatalog))
++	for _, drama := range sourceCatalog {
++		known[drama.ID] = drama
++	}
++	fresh := make([]nativeDrama, 0, len(dramas))
++	for _, drama := range dramas {
++		item := nativeNormalize(drama)
++		if old, exists := known[item.ID]; exists {
++			item = mergeNativeDrama(old, item)
++		}
++		if !seen[item.ID] {
++			seen[item.ID] = true
++			fresh = append(fresh, item)
++		}
++	}
++	return fresh
++}
++
++func advanceRecommendationQuery(query hongguoRecommendationQuery, page hongguoRecommendationPage, items []nativeDrama) hongguoRecommendationQuery {
++	identifiers := make([]string, 0, min(540, len(items)))
++	for _, drama := range items[max(0, len(items)-540):] {
++		identifiers = append(identifiers, drama.ID)
++	}
++	session := page.SessionID
++	if session == "" {
++		session = query.SessionID
++	}
++	return hongguoRecommendationQuery{
++		Genre:     query.Genre,
++		Offset:    page.NextOffset,
++		SessionID: session,
++		CellID:    page.CellID,
++		ShowType:  page.ShowType,
++		Seen:      identifiers,
++	}
++}
++
++func (engine *nativeEngine) fetchRecommendationBatch(ctx context.Context, query hongguoRecommendationQuery, previous, sourceCatalog []nativeDrama, more bool) (hongguoRecommendationQuery, hongguoRecommendationPage, []nativeDrama, error) {
++	maxAttempts := 1
++	if more {
++		maxAttempts = 3
++	}
++	var page hongguoRecommendationPage
++	var fresh []nativeDrama
++	for attempt := 0; attempt < maxAttempts; attempt++ {
++		var err error
++		page, err = engine.downloader.fetchHongguoRecommendations(ctx, query)
++		if err != nil {
++			return query, page, nil, err
++		}
++		if err := ctx.Err(); err != nil {
++			return query, page, nil, err
++		}
++		fresh = collectFreshRecommendations(previous, sourceCatalog, page.Dramas)
++		if len(fresh) > 0 || !page.HasMore || attempt+1 >= maxAttempts {
++			break
++		}
++		query = advanceRecommendationQuery(query, page, previous)
++	}
++	if more && len(fresh) == 0 && page.HasMore {
++		page.HasMore = false
++	}
++	return query, page, fresh, nil
++}
++
++func (engine *nativeEngine) saveRecommendations(genre, key string, state nativeRecommendationState, query hongguoRecommendationQuery, page hongguoRecommendationPage, previous, fresh []nativeDrama) nativeCatalogResult {
++	engine.mu.Lock()
++	defer engine.mu.Unlock()
++	if engine.recommendations == nil {
++		engine.recommendations = map[string]nativeRecommendationState{}
++	}
++	items := mergeNativeCatalog(previous, fresh)
++	state.Query = advanceRecommendationQuery(query, page, items)
++	state.Page++
++	state.HasMore = page.HasMore
++	engine.recommendations[genre] = state
++	engine.catalogs[key] = items
++	engine.catalogs[sourceHongguo] = mergeNativeCatalog(engine.catalogs[sourceHongguo], fresh)
++	engine.hongguoCatalog = engine.downloader.hongguoCatalogSnapshot()
++	engine.catalogStates[key] = nativeCatalogState{UpdatedAt: time.Now(), Page: state.Page, HasMore: state.HasMore}
++	result := nativeCatalogResult{Items: append([]nativeDrama{}, items...), Page: state.Page, HasMore: state.HasMore, Fresh: true}
++	if err := engine.writeCatalogDiskLocked(); err != nil {
++		result.Fresh, result.Warning, result.saveError = false, err.Error(), err
++	}
++	return result
++}
++
+ func (engine *nativeEngine) nativeRecommendations(ctx context.Context, input nativeInput) (nativeCatalogResult, error) {
+ 	genre := input.Category
+ 	if err := (hongguoRecommendationQuery{Genre: genre}).validate(); err != nil {
+@@ -46,19 +138,20 @@ func (engine *nativeEngine) nativeRecommendations(ctx context.Context, input nat
+ 		}
+ 	}
+ 	cached, _ := engine.cachedRecommendations(genre)
++	key := nativeRecommendationKey(genre)
+ 	engine.mu.Lock()
+ 	state, found := engine.recommendations[genre]
++	previous := append([]nativeDrama{}, engine.catalogs[key]...)
++	sourceCatalog := append([]nativeDrama{}, engine.catalogs[sourceHongguo]...)
+ 	engine.mu.Unlock()
+-	if !input.Force && found && len(cached.Items) > 0 && (input.Command != "more" || !state.HasMore) {
+-		return cached, nil
+-	}
+-	if !input.Force && !found && len(cached.Items) > 0 {
++	if !input.Force && len(cached.Items) > 0 && (!found || input.Command != "more" || !state.HasMore) {
+ 		return cached, nil
+ 	}
+ 	if input.Force || !found {
+ 		state = nativeRecommendationState{Query: hongguoRecommendationQuery{Genre: genre}, HasMore: true}
++		previous = nil
+ 	}
+-	page, err := engine.downloader.fetchHongguoRecommendations(ctx, state.Query)
++	query, page, fresh, err := engine.fetchRecommendationBatch(ctx, state.Query, previous, sourceCatalog, input.Command == "more")
+ 	if err != nil {
+ 		if len(cached.Items) == 0 || errors.Is(err, context.Canceled) {
+ 			return nativeCatalogResult{}, err
+@@ -67,61 +160,8 @@ func (engine *nativeEngine) nativeRecommendations(ctx context.Context, input nat
+ 		cached.Warning = joinNativeWarnings(cached.Warning, publicError(err).Error())
+ 		return cached, nil
+ 	}
+-	if err := ctx.Err(); err != nil {
+-		return nativeCatalogResult{}, err
+-	}
+-	engine.mu.Lock()
+-	defer engine.mu.Unlock()
+-	if engine.recommendations == nil {
+-		engine.recommendations = map[string]nativeRecommendationState{}
+-	}
+-	key := nativeRecommendationKey(genre)
+-	previous := engine.catalogs[key]
+-	if input.Force {
+-		previous = nil
+-	}
+-	seen := make(map[string]bool, len(previous))
+-	for _, drama := range previous {
+-		seen[drama.ID] = true
+-	}
+-	fresh := make([]nativeDrama, 0, len(page.Dramas))
+-	known := make(map[string]nativeDrama, len(engine.catalogs[sourceHongguo]))
+-	for _, drama := range engine.catalogs[sourceHongguo] {
+-		known[drama.ID] = drama
+-	}
+-	for _, drama := range page.Dramas {
+-		item := nativeNormalize(drama)
+-		if old, exists := known[item.ID]; exists {
+-			item = mergeNativeDrama(old, item)
+-		}
+-		if !seen[item.ID] {
+-			seen[item.ID] = true
+-			fresh = append(fresh, item)
+-		}
+-	}
+ 	if len(fresh) == 0 && page.HasMore {
+ 		return nativeCatalogResult{}, errors.New("暂时没有新的推荐，已保留上次位置；可重试或刷新推荐")
+ 	}
+-	items := mergeNativeCatalog(previous, fresh)
+-	identifiers := make([]string, 0, min(540, len(items)))
+-	for _, drama := range items[max(0, len(items)-540):] {
+-		identifiers = append(identifiers, drama.ID)
+-	}
+-	session := page.SessionID
+-	if session == "" {
+-		session = state.Query.SessionID
+-	}
+-	state.Query = hongguoRecommendationQuery{Genre: genre, Offset: page.NextOffset, SessionID: session, CellID: page.CellID, ShowType: page.ShowType, Seen: identifiers}
+-	state.Page++
+-	state.HasMore = page.HasMore
+-	engine.recommendations[genre] = state
+-	engine.catalogs[key] = items
+-	engine.catalogs[sourceHongguo] = mergeNativeCatalog(engine.catalogs[sourceHongguo], fresh)
+-	engine.hongguoCatalog = engine.downloader.hongguoCatalogSnapshot()
+-	engine.catalogStates[key] = nativeCatalogState{UpdatedAt: time.Now(), Page: state.Page, HasMore: state.HasMore}
+-	result := nativeCatalogResult{Items: append([]nativeDrama{}, items...), Page: state.Page, HasMore: state.HasMore, Fresh: true}
+-	if err := engine.writeCatalogDiskLocked(); err != nil {
+-		result.Fresh, result.Warning, result.saveError = false, err.Error(), err
+-	}
+-	return result, nil
++	return engine.saveRecommendations(genre, key, state, query, page, previous, fresh), nil
+ }

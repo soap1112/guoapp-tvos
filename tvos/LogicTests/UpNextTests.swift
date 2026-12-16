@@ -2,12 +2,19 @@ import Testing
 @testable import GuoAppLogic
 
 struct UpNextTests {
-    @Test func nextTenAfterCurrent() {
-        #expect(UpNext.window(count: 15, current: 0) == Array(1...10))
+    @Test func allLoadedAfterCurrentWithoutTruncatingToTen() {
+        #expect(UpNext.window(count: 15, current: 0) == Array(1...14))
+        #expect(UpNext.window(count: 15, current: 0, hasMore: true) == Array(1...14))
     }
 
-    @Test func wrapsAroundAndSkipsCurrent() {
-        #expect(UpNext.window(count: 5, current: 3) == [4, 0, 1, 2])
+    @Test func doesNotWrapWhileMoreAvailable() {
+        #expect(UpNext.window(count: 5, current: 3, hasMore: true) == [4])
+        #expect(UpNext.window(count: 15, current: 12, hasMore: true, limit: 4) == [13, 14])
+    }
+
+    @Test func wrapsAroundOnlyWhenShortAndExhausted() {
+        #expect(UpNext.window(count: 5, current: 3, hasMore: false) == [4, 0, 1, 2])
+        #expect(UpNext.window(count: 15, current: 12, hasMore: false, limit: 4) == [13, 14, 0, 1])
     }
 
     @Test func singleDramaHasNoUpNext() {
@@ -16,10 +23,6 @@ struct UpNextTests {
 
     @Test func emptyFeed() {
         #expect(UpNext.window(count: 0, current: 0) == [])
-    }
-
-    @Test func respectsLimit() {
-        #expect(UpNext.window(count: 15, current: 12, limit: 4) == [13, 14, 0, 1])
     }
 }
 
@@ -64,5 +67,12 @@ struct UpNextFreezeTests {
         var freeze = UpNextFreeze()
         freeze.refresh(currentIDs: ["c", "d"])
         #expect(freeze.visibleIDs(current: ["x", "y"]) == ["x", "y"])
+    }
+
+    @Test func appendMissingExtendsTailWhileFocused() {
+        var freeze = UpNextFreeze()
+        freeze.rowFocusChanged(isFocused: true, currentIDs: ["b", "c"])
+        freeze.appendMissing(from: ["b", "c", "d", "e"])
+        #expect(freeze.visibleIDs(current: ["b", "c", "d", "e"]) == ["b", "c", "d", "e"])
     }
 }

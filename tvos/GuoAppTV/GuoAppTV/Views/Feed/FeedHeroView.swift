@@ -96,6 +96,9 @@ struct FeedHeroView: View {
         .onChange(of: feed.current?.id) { id in
             if let id { selection.commit(id) }
         }
+        .onChange(of: feed.dramas.count) { _ in
+            if rowFocused { upNextFreeze.appendMissing(from: feed.upNext.map(\.id)) }
+        }
         // 只有选定的剧变了（按下海报、播完换下一部）才换会话；预览只换封面和介绍，不重新加载。
         .onChange(of: selection.committedID) { _ in
             pendingFullScreen = false
@@ -178,7 +181,14 @@ struct FeedHeroView: View {
                 )
                 .opacity(rowFocused ? 0.45 : 1)
                 if !upNextDramas.isEmpty {
-                    UpNextRow(dramas: upNextDramas, onFocus: focusUpNext, onCommit: commit)
+                    UpNextRow(
+                        dramas: upNextDramas,
+                        refreshing: feed.refreshing,
+                        onFocus: focusUpNext,
+                        onCommit: commit,
+                        onNearEnd: { feed.loadMoreIfNeeded(nearEnd: true) },
+                        onRefresh: { feed.refreshFresh() }
+                    )
                 }
             }
             .padding(.leading, 80)

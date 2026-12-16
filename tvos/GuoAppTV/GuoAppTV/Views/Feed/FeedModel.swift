@@ -17,12 +17,20 @@ final class FeedModel: ObservableObject {
     @Published private(set) var dramas: [Drama] = []
     @Published private(set) var currentIndex = 0
     @Published private(set) var state: LoadState = .loading
+    @Published private(set) var refreshing = false
 
-    /// 推荐流还能不能往后取（取完一批后由核心告知）。
+    /// 推荐流还能不能往后取（取完一批后由核心告知，或红果多池接力尚未耗尽）。
     private var hasMore = false
     private var loadingMore = false
     /// 连续几批没有新剧（见 FeedPaging.afterBatch）。
     private var emptyBatches = 0
+    private var pool = FeedPaging.PoolProgress(
+        poolIndex: 0,
+        poolHasMore: true,
+        poolStarted: false,
+        emptyBatches: 0,
+        hasMore: true
+    )
     private var source = ""
     /// 显示缓存之后在后台取新推荐的任务（不随页面消失而取消，取回来接到 hero 后面）。
     private var refreshTask: Task<Void, Never>?
@@ -38,17 +46,18 @@ final class FeedModel: ObservableObject {
     }
 
     var upNext: [Drama] {
-        UpNext.window(count: dramas.count, current: currentIndex).map { dramas[$0] }
+        UpNext.window(count: dramas.count, current: currentIndex, hasMore: hasMore).map { dramas[$0] }
     }
 
-    /// 先显示核心存着的推荐（立刻有内容，hero 马上开始），再在后台取一份新的（force 时让核心从头取），
+    /// 先显示核心存着的推荐（立刻有内容，hero 马上开始），再在后台取一份新的（默认 force: true），
     /// 取回来后接到 hero 后面（FeedSplice）：正在播的不打断，「接下来」换成新的。
     /// 没有缓存（第一次启动）时照旧等新推荐回来，期间显示骨架。
-    func load(source: String, force: Bool = false) async {
+    func load(source: String, force: Bool = true) async {
         if self.source != source {
             refreshTask?.cancel()
             dramas = []
             currentIndex = 0
+            resetPool()
         }
         self.source = source
         if dramas.isEmpty {
@@ -64,18 +73,50 @@ final class FeedModel: ObservableObject {
         }
     }
 
-    private func refresh(force: Bool) async {
+    /// 重置池子索引并用 force: true 重新拉取新推荐流，splice 到当前 hero 后面，不打断正在播放的 hero。
+    func refreshFresh() {
+        guard !refreshing, !source.isEmpty else { return }
+        refreshTask?.cancel()
+        resetPool()
+        refreshing = true
+        refreshTask = Task {
+            defer { refreshing = false }
+            await refresh(force: true, bypassFreeze: true)
+        }
+    }
+
+    private func resetPool() {
+        pool = FeedPaging.PoolProgress(
+            poolIndex: 0,
+            poolHasMore: true,
+            poolStarted: false,
+            emptyBatches: 0,
+            hasMore: true
+        )
+        emptyBatches = 0
+        hasMore = true
+    }
+
+    private func refresh(force: Bool, bypassFreeze: Bool = false) async {
         let source = source
         do {
             let batch = try await FeedLoader.dramas(source: source, target: Self.targetCount, force: force)
             guard !Task.isCancelled, source == self.source else { return }
             if dramas.isEmpty {
                 apply(batch.dramas)
+            } else if bypassFreeze {
+                deferred = DeferredFresh<Drama>()
+                splice(batch.dramas)
             } else if let fresh = deferred.offer(batch.dramas, rowFocused: rowFocused) {
                 splice(fresh)
             }
             hasMore = batch.hasMore
-            emptyBatches = 0
+            if let batchPool = batch.pool {
+                pool = batchPool
+                emptyBatches = batchPool.emptyBatches
+            } else {
+                emptyBatches = 0
+            }
             nextCatalogPage = 2
             loadMoreIfNeeded()
         } catch is CancellationError {
@@ -115,27 +156,48 @@ final class FeedModel: ObservableObject {
         loadMoreIfNeeded()
     }
 
-    /// hero 之后剩下的不够填满「接下来」时往后取一批，接在剧单后面（FeedPaging），
-    /// 这样一直往下看都是新的剧，而不是循环同一批；取不到（没有更多或出错）时才绕回开头。
-    private func loadMoreIfNeeded() {
-        guard FeedPaging.shouldLoadMore(currentIndex: currentIndex, count: dramas.count, hasMore: hasMore, loading: loadingMore)
-        else { return }
+    /// hero 之后剩下的不够填满「接下来」或横向焦点接近末尾时往后取一批，接在剧单后面（FeedPaging）。
+    /// 网络错误时不把 hasMore 锁死为 false，保留下次焦点移动/切剧时的重试能力。
+    func loadMoreIfNeeded(nearEnd: Bool = false) {
+        if nearEnd {
+            guard hasMore, !loadingMore else { return }
+        } else {
+            guard FeedPaging.shouldLoadMore(currentIndex: currentIndex, count: dramas.count, hasMore: hasMore, loading: loadingMore)
+            else { return }
+        }
         loadingMore = true
         let source = source
         let page = nextCatalogPage
+        let currentPool = pool
+        let existingIDs = Set(dramas.map(\.id))
         Task {
             defer { loadingMore = false }
-            guard let batch = try? await FeedLoader.more(source: source, page: page), source == self.source else {
-                // 核心说暂时没有新的推荐或网络出错：这一轮不再取，先绕回开头；下次加载时再试。
-                if source == self.source { hasMore = false }
+            do {
+                if source == FeedLoader.hongguoSource {
+                    let batch = try await FeedLoader.moreHongguo(from: currentPool, existingIDs: existingIDs)
+                    guard source == self.source else { return }
+                    if !batch.dramas.isEmpty {
+                        dramas = FeedPaging.merge(existing: dramas, incoming: batch.dramas, id: \.id)
+                    }
+                    if let nextPool = batch.pool {
+                        pool = nextPool
+                        emptyBatches = nextPool.emptyBatches
+                        hasMore = nextPool.hasMore
+                    }
+                } else {
+                    let batch = try await FeedLoader.more(source: source, page: page)
+                    guard source == self.source else { return }
+                    let merged = FeedPaging.merge(existing: dramas, incoming: batch.dramas, id: \.id)
+                    let progress = FeedPaging.afterBatch(hasMore: batch.hasMore, grew: merged.count > dramas.count, emptyBatches: emptyBatches)
+                    dramas = merged
+                    hasMore = progress.hasMore
+                    emptyBatches = progress.emptyBatches
+                    nextCatalogPage = page + 1
+                }
+            } catch {
+                // 网络失败保留 hasMore，下次焦点移动或切剧时可重试。
                 return
             }
-            let merged = FeedPaging.merge(existing: dramas, incoming: batch.dramas, id: \.id)
-            let progress = FeedPaging.afterBatch(hasMore: batch.hasMore, grew: merged.count > dramas.count, emptyBatches: emptyBatches)
-            dramas = merged
-            hasMore = progress.hasMore
-            emptyBatches = progress.emptyBatches
-            nextCatalogPage = page + 1
         }
     }
 

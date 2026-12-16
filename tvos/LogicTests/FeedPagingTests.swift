@@ -40,6 +40,29 @@ struct FeedPagingTests {
     @Test func mergeDropsItemsWithoutID() {
         #expect(FeedPaging.merge(existing: ["a"], incoming: ["", "b", "b"], id: { $0 }) == ["a", "b"])
     }
+
+    @Test func hongguoPoolSequenceMatchesCoreFeeds() {
+        #expect(FeedPaging.hongguoFeedKeys == ["home_feed", "find_drama", "short_play", "comic_series", "ai_series"])
+    }
+
+    @Test func poolAdvancesWhenCurrentExhaustedOrThreeEmptyBatches() {
+        let exhausted = FeedPaging.afterPoolBatch(poolIndex: 0, poolHasMore: false, grew: false, emptyBatches: 0)
+        #expect(exhausted == FeedPaging.PoolProgress(poolIndex: 1, poolHasMore: true, poolStarted: false, emptyBatches: 0, hasMore: true))
+
+        let empty3 = FeedPaging.afterPoolBatch(poolIndex: 1, poolHasMore: true, grew: false, emptyBatches: 2)
+        #expect(empty3 == FeedPaging.PoolProgress(poolIndex: 2, poolHasMore: true, poolStarted: false, emptyBatches: 0, hasMore: true))
+    }
+
+    @Test func poolStopsOnlyAfterLastPoolExhausted() {
+        let last = FeedPaging.afterPoolBatch(
+            poolIndex: FeedPaging.hongguoFeedKeys.count - 1,
+            poolHasMore: false,
+            grew: false,
+            emptyBatches: 0
+        )
+        #expect(last.hasMore == false)
+        #expect(last.poolHasMore == false)
+    }
 }
 
 /// 「大家都在看」的显示状态：取回 0 部也是一种状态（给提示和重试），不能留白。
