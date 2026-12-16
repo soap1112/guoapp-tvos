@@ -14,7 +14,12 @@ final class FeedModel: ObservableObject {
     /// 首次加载至少凑够 hero 一部 + 接下来 10 部（加载规则见 FeedLoader）。
     static let targetCount = 11
 
-    @Published private(set) var dramas: [Drama] = []
+    @Published private(set) var dramas: [Drama] = [] {
+        didSet {
+            indexByID = Dictionary(uniqueKeysWithValues: dramas.enumerated().map { ($0.element.id, $0.offset) })
+        }
+    }
+    private(set) var indexByID: [Drama.ID: Int] = [:]
     @Published private(set) var currentIndex = 0
     @Published private(set) var state: LoadState = .loading
     @Published private(set) var refreshing = false

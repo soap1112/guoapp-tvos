@@ -1,5 +1,3 @@
-import AVFoundation
-import CryptoKit
 import SwiftUI
 
 /// 推荐页（YouTube 风格海报墙）：整屏展示推荐短剧网格，零自动预览，
@@ -8,7 +6,6 @@ import SwiftUI
 struct FeedHeroView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var store: Store
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @StateObject private var feed = FeedModel()
     @StateObject private var launcher = PlaybackLauncher()
@@ -17,7 +14,6 @@ struct FeedHeroView: View {
     @State private var speechOwner = UUID()
     @State private var loadedSource: String?
     @FocusState private var focusedID: String?
-    @FocusState private var refreshFocused: Bool
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 44), count: 5)
 
@@ -78,7 +74,7 @@ struct FeedHeroView: View {
     private var gridContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 36) {
-                header
+                FeedHeader(refreshing: feed.refreshing, refresh: feed.refreshFresh)
                 LazyVGrid(columns: columns, spacing: 48) {
                     ForEach(feed.dramas) { drama in
                         posterCard(drama)
@@ -91,7 +87,7 @@ struct FeedHeroView: View {
         }
         .onChange(of: focusedID) { id in
             feed.setRowFocused(id != nil)
-            guard let id, let index = feed.dramas.firstIndex(where: { $0.id == id }) else {
+            guard let id, let index = feed.indexByID[id] else {
                 stopSpeaking()
                 return
             }
@@ -102,72 +98,13 @@ struct FeedHeroView: View {
         }
     }
 
-    private var header: some View {
-        HStack(alignment: .center) {
-            Text("为你推荐")
-                .font(.system(size: TVTheme.TextSize.title2, weight: .bold))
-                .foregroundColor(TVTheme.textPrimary)
-            Spacer()
-            Button {
-                feed.refreshFresh()
-            } label: {
-                HStack(spacing: 10) {
-                    if feed.refreshing {
-                        ProgressView().scaleEffect(0.8)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    Text(feed.refreshing ? "加载中" : "换一批")
-                }
-                .font(.system(size: TVTheme.TextSize.callout, weight: .semibold))
-                .padding(.horizontal, 28)
-                .padding(.vertical, 14)
-                .foregroundColor(refreshFocused ? TVTheme.ink : TVTheme.textPrimary)
-                .background(Capsule().fill(refreshFocused ? TVTheme.textPrimary : TVTheme.surfaceBright))
-            }
-            .buttonStyle(TVPressButtonStyle())
-            .focused($refreshFocused)
-            .opacity(feed.refreshing ? 0.6 : 1)
-            .scaleEffect(refreshFocused && !reduceMotion ? TVTheme.buttonScale : 1)
-            .animation(reduceMotion ? nil : TVTheme.focusAnimation, value: refreshFocused)
-        }
-        .padding(.horizontal, 80)
-    }
-
     private func posterCard(_ drama: Drama) -> some View {
-        let isFocused = focusedID == drama.id
         let isLoading = launcher.loadingDramaID == drama.id
         return Button {
             stopSpeaking()
             launcher.play(drama, store: store)
         } label: {
-            VStack(alignment: .leading, spacing: 14) {
-                TVPosterImage(drama: drama)
-                    .overlay {
-                        if isLoading {
-                            ZStack {
-                                Color.black.opacity(0.45)
-                                ProgressView()
-                            }
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: TVTheme.posterRadius, style: .continuous))
-                    .tvFocusEffect(focused: isFocused, scale: TVTheme.focusScale, cornerRadius: TVTheme.posterRadius, stroke: false)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(drama.title)
-                        .font(.system(size: TVTheme.TextSize.callout, weight: .semibold))
-                        .foregroundColor(isFocused ? TVTheme.textPrimary : TVTheme.textSecondary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                    if let subtitle = subtitle(for: drama) {
-                        Text(subtitle)
-                            .font(.system(size: TVTheme.TextSize.caption2))
-                            .foregroundColor(TVTheme.textTertiary)
-                            .lineLimit(1)
-                    }
-                }
-                .padding(.horizontal, 4)
-            }
+            FeedPosterLabel(drama: drama, isLoading: isLoading)
         }
         .buttonStyle(TVPressButtonStyle())
         .focused($focusedID, equals: drama.id)
@@ -184,14 +121,6 @@ struct FeedHeroView: View {
                 Label(following ? "取消追剧" : "加入追剧", systemImage: following ? "heart.slash" : "heart")
             }
         }
-        .zIndex(isFocused ? 1 : 0)
-    }
-
-    private func subtitle(for drama: Drama) -> String? {
-        var parts: [String] = []
-        if drama.episodes > 0 { parts.append("共 \(drama.episodes) 集") }
-        if !drama.category.isEmpty { parts.append(drama.category) }
-        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private var loadingView: some View {
@@ -219,191 +148,86 @@ struct FeedHeroView: View {
     }
 }
 
-@MainActor
-final class TitleSpeaker {
-    static let shared = TitleSpeaker()
-    private let synthesizer = AVSpeechSynthesizer()
-    private var player: AVAudioPlayer?
-    private var speakTask: Task<Void, Never>?
-    private var owner: UUID?
+private struct FeedHeader: View {
+    let refreshing: Bool
+    let refresh: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var refreshFocused: Bool
 
-    func schedule(_ text: String, owner: UUID) {
-        stop()
-        let defaults = UserDefaults.standard
-        let enabled = defaults.object(forKey: "speakDramaTitle") as? Bool ?? true
-        guard enabled, !text.isEmpty else { return }
-        self.owner = owner
-        let language = defaults.string(forKey: "speakDramaLanguage") ?? "zh-CN"
-        speakTask = Task {
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled else { return }
-            let data = await EdgeTTS.shared.synthesize(text: text, code: language)
-            guard !Task.isCancelled else { return }
-            if let data, playAudio(data) { return }
-            speakFallback(text, language: language == "zh-CN-male" ? "zh-CN" : language)
+    var body: some View {
+        HStack(alignment: .center) {
+            Text("为你推荐")
+                .font(.system(size: TVTheme.TextSize.title2, weight: .bold))
+                .foregroundColor(TVTheme.textPrimary)
+            Spacer()
+            Button {
+                refresh()
+            } label: {
+                HStack(spacing: 10) {
+                    if refreshing {
+                        ProgressView().scaleEffect(0.8)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    Text(refreshing ? "加载中" : "换一批")
+                }
+                .font(.system(size: TVTheme.TextSize.callout, weight: .semibold))
+                .padding(.horizontal, 28)
+                .padding(.vertical, 14)
+                .foregroundColor(refreshFocused ? TVTheme.ink : TVTheme.textPrimary)
+                .background(Capsule().fill(refreshFocused ? TVTheme.textPrimary : TVTheme.surfaceBright))
+            }
+            .buttonStyle(TVPressButtonStyle())
+            .focused($refreshFocused)
+            .opacity(refreshing ? 0.6 : 1)
+            .scaleEffect(refreshFocused && !reduceMotion ? TVTheme.buttonScale : 1)
+            .animation(reduceMotion ? nil : TVTheme.focusAnimation, value: refreshFocused)
         }
-    }
-
-    func stop(owner: UUID? = nil) {
-        guard owner == nil || owner == self.owner else { return }
-        self.owner = nil
-        speakTask?.cancel()
-        speakTask = nil
-        player?.stop()
-        player = nil
-        if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
-    }
-
-    private func playAudio(_ data: Data) -> Bool {
-        guard let audio = try? AVAudioPlayer(data: data), audio.play() else { return false }
-        player = audio
-        return true
-    }
-
-    private func speakFallback(_ text: String, language: String) {
-        if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
-        let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: language)
-        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
-        synthesizer.speak(utterance)
+        .padding(.horizontal, 80)
     }
 }
 
-private actor EdgeTTS {
-    static let shared = EdgeTTS()
-    private static let clientParts = ["6A5AA1D4EAFF4E9F", "B37E23D68491D6F4"]
-    private static var clientKey: String { clientParts.joined() }
-    private static let maxCacheBytes = 10 * 1024 * 1024
-    private static let maxCacheFiles = 300
-    private let cacheDir: URL = {
-        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        return base.appendingPathComponent("TitleTTS", isDirectory: true)
-    }()
+private struct FeedPosterLabel: View {
+    let drama: Drama
+    let isLoading: Bool
+    @Environment(\.isFocused) private var isFocused
 
-    func synthesize(text: String, code: String) async -> Data? {
-        guard !Task.isCancelled else { return nil }
-        let voice = Self.voiceName(for: code)
-        let cacheURL = cacheFile(text: text, voice: voice)
-        if let cached = try? Data(contentsOf: cacheURL), !cached.isEmpty {
-            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: cacheURL.path)
-            return cached
-        }
-        guard let audio = try? await Self.fetchFromEdge(text: text, voice: voice),
-              !Task.isCancelled, !audio.isEmpty else { return nil }
-        try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
-        try? audio.write(to: cacheURL, options: .atomic)
-        pruneCacheIfNeeded()
-        return audio
-    }
-
-    private func pruneCacheIfNeeded() {
-        let fm = FileManager.default
-        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
-        guard let files = try? fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: keys) else { return }
-        var entries: [(url: URL, date: Date, size: Int)] = files.compactMap { url in
-            guard let values = try? url.resourceValues(forKeys: Set(keys)) else { return nil }
-            return (url, values.contentModificationDate ?? .distantPast, values.fileSize ?? 0)
-        }
-        var totalBytes = entries.reduce(0) { $0 + $1.size }
-        var count = entries.count
-        guard count > Self.maxCacheFiles || totalBytes > Self.maxCacheBytes else { return }
-        entries.sort { $0.date < $1.date }
-        for entry in entries {
-            guard count > Self.maxCacheFiles * 4 / 5 || totalBytes > Self.maxCacheBytes * 4 / 5 else { break }
-            guard (try? fm.removeItem(at: entry.url)) != nil else { continue }
-            totalBytes -= entry.size
-            count -= 1
-        }
-    }
-
-    private static func voiceName(for code: String) -> String {
-        switch code {
-        case "zh-CN-male": return "zh-CN-YunxiNeural"
-        case "zh-HK": return "zh-HK-HiuMaanNeural"
-        case "zh-TW": return "zh-TW-HsiaoChenNeural"
-        case "en-US": return "en-US-JennyNeural"
-        default: return "zh-CN-XiaoxiaoNeural"
-        }
-    }
-
-    private func cacheFile(text: String, voice: String) -> URL {
-        let digest = SHA256.hash(data: Data("\(voice)|\(text)".utf8))
-        let hex = digest.map { String(format: "%02x", $0) }.joined()
-        return cacheDir.appendingPathComponent("\(hex).mp3")
-    }
-
-    private static func makeGEC() -> String {
-        let unix = Int64(Date().timeIntervalSince1970)
-        var ticks = unix + 11_644_473_600
-        ticks -= ticks % 300
-        ticks *= 10_000_000
-        let digest = SHA256.hash(data: Data("\(ticks)\(clientKey)".utf8))
-        return digest.map { String(format: "%02X", $0) }.joined()
-    }
-
-    private static func fetchFromEdge(text: String, voice: String) async throws -> Data {
-        let connID = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-        let gec = makeGEC()
-        let urlString = "wss://speech.platform.bing.com/consumer/speech/synthesize/readaloud/edge/v1"
-            + "?TrustedClientToken=\(clientKey)&Sec-MS-GEC=\(gec)"
-            + "&Sec-MS-GEC-Version=1-130.0.2849.68&ConnectionId=\(connID)"
-        var request = URLRequest(url: URL(string: urlString)!)
-        request.setValue("chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold", forHTTPHeaderField: "Origin")
-        request.setValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Edg/130.0.0.0", forHTTPHeaderField: "User-Agent")
-
-        let ws = URLSession.shared.webSocketTask(with: request)
-        let timeout = Task {
-            try await Task.sleep(for: .seconds(10))
-            ws.cancel(with: .goingAway, reason: nil)
-        }
-        defer {
-            timeout.cancel()
-            ws.cancel(with: .normalClosure, reason: nil)
-        }
-        return try await withTaskCancellationHandler {
-            try Task.checkCancellation()
-            ws.resume()
-            return try await receiveAudio(ws, text: text, voice: voice)
-        } onCancel: {
-            ws.cancel(with: .goingAway, reason: nil)
-        }
-    }
-
-    private static func receiveAudio(_ ws: URLSessionWebSocketTask, text: String, voice: String) async throws -> Data {
-        let config = "Content-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n"
-            + "{\"context\":{\"synthesis\":{\"audio\":{\"metadataoptions\":{\"sentenceBoundaryEnabled\":\"false\",\"wordBoundaryEnabled\":\"false\"},"
-            + "\"outputFormat\":\"audio-24khz-48kbitrate-mono-mp3\"}}}}"
-        try await ws.send(.string(config))
-
-        let escaped = text
-            .replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-        let reqID = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-        let ssml = "X-RequestId:\(reqID)\r\nContent-Type:application/ssml+xml\r\nPath:ssml\r\n\r\n"
-            + "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis' xml:lang='zh-CN'>"
-            + "<voice name='\(voice)'><prosody pitch='+0Hz' rate='+0%' volume='+0%'>\(escaped)</prosody></voice></speak>"
-        try await ws.send(.string(ssml))
-
-        var audio = Data()
-        while true {
-            try Task.checkCancellation()
-            let message = try await ws.receive()
-            switch message {
-            case .data(let frame):
-                guard frame.count > 2 else { continue }
-                let headerLen = Int(frame[0]) << 8 | Int(frame[1])
-                let offset = 2 + headerLen
-                if offset < frame.count {
-                    guard frame.count - offset <= maxCacheBytes - audio.count else { throw URLError(.dataLengthExceedsMaximum) }
-                    audio.append(frame[offset...])
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            TVPosterImage(drama: drama)
+                .overlay {
+                    if isLoading {
+                        ZStack {
+                            Color.black.opacity(0.45)
+                            ProgressView()
+                        }
+                    }
                 }
-            case .string(let payload):
-                if payload.contains("Path:turn.end") { return audio }
-            @unknown default:
-                break
+                .clipShape(RoundedRectangle(cornerRadius: TVTheme.posterRadius, style: .continuous))
+                .tvFocusEffect(focused: isFocused, scale: TVTheme.focusScale, cornerRadius: TVTheme.posterRadius, stroke: false)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(drama.title)
+                    .font(.system(size: TVTheme.TextSize.callout, weight: .semibold))
+                    .foregroundColor(isFocused ? TVTheme.textPrimary : TVTheme.textSecondary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                if let subtitle = subtitle {
+                    Text(subtitle)
+                        .font(.system(size: TVTheme.TextSize.caption2))
+                        .foregroundColor(TVTheme.textTertiary)
+                        .lineLimit(1)
+                }
             }
+            .padding(.horizontal, 4)
         }
+        .zIndex(isFocused ? 1 : 0)
+    }
+
+    private var subtitle: String? {
+        var parts: [String] = []
+        if drama.episodes > 0 { parts.append("共 \(drama.episodes) 集") }
+        if !drama.category.isEmpty { parts.append(drama.category) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
