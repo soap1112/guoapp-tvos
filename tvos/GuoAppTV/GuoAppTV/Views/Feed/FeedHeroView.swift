@@ -183,6 +183,7 @@ struct FeedHeroView: View {
                 if feed.current != nil {
                     UpNextRow(
                         dramas: upNextDramas,
+                        currentID: selection.committedID,
                         refreshing: feed.refreshing,
                         onFocus: focusUpNext,
                         onCommit: commit,
@@ -218,11 +219,9 @@ struct FeedHeroView: View {
 
     // MARK: - 状态
 
-    /// 「接下来」实际显示的剧：行有焦点时是进入时的那一组（见 UpNextFreeze）。
+    /// 底部推荐行：展示完整推荐列表，选中某部时原地不动、不删掉已选剧集。
     private var upNextDramas: [Drama] {
-        let current = feed.upNext
-        let ids = upNextFreeze.visibleIDs(current: current.map(\.id))
-        return ids.compactMap { id in feed.dramas.first { $0.id == id } }
+        feed.dramas
     }
 
     /// hero 现在放的剧：在预览就是预览的那部，否则是推荐流当前这部。
@@ -326,8 +325,6 @@ struct FeedHeroView: View {
         }
         selection.commit(drama.id)
         feed.select(drama)
-        // 像以前一样刷新这一行（换成新 hero 之后的那一组）；按下后 1.5 秒内不自动预览（PreviewSelection）。
-        if !feed.upNext.isEmpty { upNextFreeze.refresh(currentIDs: feed.upNext.map(\.id)) }
     }
 }
 

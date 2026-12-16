@@ -4,6 +4,7 @@ import SwiftUI
 /// 焦点停留 1 秒预览（hero 先放它），按下才切换；焦点移到末尾前 3 张时回调续载。
 struct UpNextRow: View {
     let dramas: [Drama]
+    var currentID: String?
     var refreshing = false
     let onFocus: (String?) -> Void
     let onCommit: (Drama) -> Void
@@ -75,11 +76,23 @@ struct UpNextRow: View {
 
     private func poster(_ drama: Drama) -> some View {
         let isFocused = focusedID == drama.id
+        let isCurrent = drama.id == currentID
         return Button {
             onCommit(drama)
         } label: {
             TVPosterImage(drama: drama)
                 .frame(width: Self.posterSize.width, height: Self.posterSize.height)
+                .overlay(alignment: .topTrailing) {
+                    if isCurrent {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundColor(TVTheme.ink)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(TVTheme.textPrimary))
+                            .padding(10)
+                    }
+                }
                 .clipShape(RoundedRectangle(cornerRadius: TVTheme.posterRadius, style: .continuous))
         }
         .buttonStyle(TVPressButtonStyle())
