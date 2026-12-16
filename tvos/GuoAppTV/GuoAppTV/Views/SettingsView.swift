@@ -36,16 +36,29 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
+            VStack(alignment: .leading, spacing: 28) {
+                HStack(alignment: .center, spacing: 40) {
                     header
+                    Spacer()
                     statTiles
+                        .frame(maxWidth: 960)
                 }
-                playbackGroup
-                HongguoAccountSection()
-                followGroup
-                if appState.allSources { sourceGroup }
-                systemGroup
+                .padding(.horizontal, 80)
+                .padding(.top, 24)
+                HStack(alignment: .top, spacing: 36) {
+                    Form {
+                        playbackGroup
+                    }
+                    .focusSection()
+                    Form {
+                        HongguoAccountSection()
+                        followGroup
+                        if appState.allSources { sourceGroup }
+                        systemGroup
+                    }
+                    .focusSection()
+                }
+                .padding(.horizontal, 40)
             }
             .sheet(isPresented: $showsAboutSheet) {
                 aboutSheet
