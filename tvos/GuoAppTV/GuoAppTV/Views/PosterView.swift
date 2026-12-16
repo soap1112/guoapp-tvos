@@ -207,7 +207,10 @@ struct TVPosterCard: View {
         .zIndex(focused ? 1 : 0)
         .onChange(of: focused) { isFocused in
             // 系列卡片预取的是点进去的那一部。
-            if isFocused { onPosterFocus?.perform(linkValue ?? drama) }
+            if isFocused {
+                onPosterFocus?.perform(linkValue ?? drama)
+                TitleSpeaker.shared.schedule(title ?? drama.title)
+            }
         }
     }
 

@@ -16,7 +16,6 @@ struct FeedHeroView: View {
 
     @State private var path: [Drama] = []
     @State private var loadedSource: String?
-    @State private var speakTask: Task<Void, Never>?
     @FocusState private var focusedID: String?
     @FocusState private var refreshFocused: Bool
 
@@ -211,26 +210,32 @@ struct FeedHeroView: View {
     }
 
     private func scheduleSpeak(_ title: String) {
-        stopSpeaking()
-        guard speakDramaTitle, !title.isEmpty else { return }
-        speakTask = Task {
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled, speakDramaTitle else { return }
-            TitleSpeaker.shared.speak(title, language: speakDramaLanguage)
-        }
+        TitleSpeaker.shared.schedule(title)
     }
 
     private func stopSpeaking() {
-        speakTask?.cancel()
-        speakTask = nil
         TitleSpeaker.shared.stop()
     }
 }
 
 @MainActor
-private final class TitleSpeaker {
+final class TitleSpeaker {
     static let shared = TitleSpeaker()
     private let synthesizer = AVSpeechSynthesizer()
+    private var speakTask: Task<Void, Never>?
+
+    func schedule(_ text: String) {
+        stop()
+        let defaults = UserDefaults.standard
+        let enabled = defaults.object(forKey: "speakDramaTitle") as? Bool ?? true
+        guard enabled, !text.isEmpty else { return }
+        let language = defaults.string(forKey: "speakDramaLanguage") ?? "zh-CN"
+        speakTask = Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            speak(text, language: language)
+        }
+    }
 
     func speak(_ text: String, language: String) {
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
@@ -241,6 +246,8 @@ private final class TitleSpeaker {
     }
 
     func stop() {
+        speakTask?.cancel()
+        speakTask = nil
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
     }
 }
