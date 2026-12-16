@@ -7,7 +7,6 @@ final class TitleSpeaker {
     private var player: AVAudioPlayer?
     private var speakTask: Task<Void, Never>?
     private var owner: UUID?
-    private var generation: UInt64 = 0
 
     func schedule(_ text: String, owner: UUID) {
         stop()
@@ -15,16 +14,13 @@ final class TitleSpeaker {
         let enabled = defaults.object(forKey: "speakDramaTitle") as? Bool ?? true
         guard enabled, !text.isEmpty else { return }
         self.owner = owner
-        generation &+= 1
-        let currentGen = generation
         let language = defaults.string(forKey: "speakDramaLanguage") ?? "zh-CN"
         speakTask = Task {
             try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled, self.generation == currentGen else { return }
+            guard !Task.isCancelled else { return }
             let data = await EdgeTTS.shared.synthesize(text: text, code: language)
-            guard !Task.isCancelled, self.generation == currentGen else { return }
+            guard !Task.isCancelled else { return }
             if let data, playAudio(data) { return }
-            guard !Task.isCancelled, self.generation == currentGen else { return }
             speakFallback(text, language: language == "zh-CN-male" ? "zh-CN" : language)
         }
     }
@@ -32,7 +28,6 @@ final class TitleSpeaker {
     func stop(owner: UUID? = nil) {
         guard owner == nil || owner == self.owner else { return }
         self.owner = nil
-        generation &+= 1
         speakTask?.cancel()
         speakTask = nil
         stopPlaybackOnly()
@@ -46,11 +41,7 @@ final class TitleSpeaker {
 
     private func playAudio(_ data: Data) -> Bool {
         stopPlaybackOnly()
-        let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers])
-        try? session.setActive(true)
         guard let audio = try? AVAudioPlayer(data: data) else { return false }
-        audio.prepareToPlay()
         guard audio.play() else { return false }
         player = audio
         return true

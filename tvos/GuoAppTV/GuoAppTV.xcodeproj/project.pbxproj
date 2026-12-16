@@ -77,6 +77,7 @@
 		A100000000000000000000C0 /* ProducerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000BF /* ProducerView.swift */; };
 		A10000000000000000000049 /* PlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000029 /* PlayerView.swift */; };
 		A1000000000000000000004B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000002B /* SettingsView.swift */; };
+		A10000000000000000000120 /* PlaybackSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000121 /* PlaybackSettingsSection.swift */; };
 		A1000000000000000000004C /* PosterView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000002C /* PosterView.swift */; };
 		C20000000000000000000001 /* TitleSpeaker.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000002 /* TitleSpeaker.swift */; };
 		C20000000000000000000003 /* EdgeTTS.swift in Sources */ = {isa = PBXBuildFile; fileRef = C20000000000000000000004 /* EdgeTTS.swift */; };
@@ -161,6 +162,7 @@
 		A100000000000000000000BF /* ProducerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProducerView.swift; sourceTree = "<group>"; };
 		A10000000000000000000029 /* PlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerView.swift; sourceTree = "<group>"; };
 		A1000000000000000000002B /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		A10000000000000000000121 /* PlaybackSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSettingsSection.swift; sourceTree = "<group>"; };
 		A1000000000000000000002C /* PosterView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosterView.swift; sourceTree = "<group>"; };
 		C20000000000000000000002 /* TitleSpeaker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TitleSpeaker.swift; sourceTree = "<group>"; };
 		C20000000000000000000004 /* EdgeTTS.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EdgeTTS.swift; sourceTree = "<group>"; };
@@ -273,6 +275,7 @@
 				A100000000000000000000BF /* ProducerView.swift */,
 				A10000000000000000000029 /* PlayerView.swift */,
 				A1000000000000000000002B /* SettingsView.swift */,
+				A10000000000000000000121 /* PlaybackSettingsSection.swift */,
 				A100000000000000000000F8 /* HongguoLoginView.swift */,
 				A100000000000000000000FA /* HongguoAccountSection.swift */,
 				A1000000000000000000002C /* PosterView.swift */,
@@ -396,6 +399,7 @@
 				A100000000000000000000C0 /* ProducerView.swift in Sources */,
 				A10000000000000000000049 /* PlayerView.swift in Sources */,
 				A1000000000000000000004B /* SettingsView.swift in Sources */,
+				A10000000000000000000120 /* PlaybackSettingsSection.swift in Sources */,
 				A1000000000000000000004C /* PosterView.swift in Sources */,
 				C20000000000000000000001 /* TitleSpeaker.swift in Sources */,
 				C20000000000000000000003 /* EdgeTTS.swift in Sources */,
