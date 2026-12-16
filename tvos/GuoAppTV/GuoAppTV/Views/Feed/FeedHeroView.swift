@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 /// 推荐页（YouTube 风格海报墙）：整屏展示推荐短剧网格，零自动预览，
@@ -7,12 +8,14 @@ struct FeedHeroView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var store: Store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("speakDramaTitle") private var speakDramaTitle = true
 
     @StateObject private var feed = FeedModel()
     @StateObject private var launcher = PlaybackLauncher()
 
     @State private var path: [Drama] = []
     @State private var loadedSource: String?
+    @State private var speakTask: Task<Void, Never>?
     @FocusState private var focusedID: String?
     @FocusState private var refreshFocused: Bool
 
@@ -61,6 +64,15 @@ struct FeedHeroView: View {
         .onReceive(NotificationCenter.default.publisher(for: .hongguoAccountChanged)) { _ in
             Task { await loadFeed(force: true) }
         }
+        .onDisappear { stopSpeaking() }
+        .onChange(of: speakDramaTitle) { enabled in
+            if !enabled { stopSpeaking() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .tabSelectionChanged)) { note in
+            if let index = note.object as? Int, index != KeepAliveTabBarController.feedTabIndex {
+                stopSpeaking()
+            }
+        }
     }
 
     private var gridContent: some View {
@@ -78,7 +90,11 @@ struct FeedHeroView: View {
             .padding(.top, 36)
         }
         .onChange(of: focusedID) { id in
-            guard let id, let index = feed.dramas.firstIndex(where: { $0.id == id }) else { return }
+            guard let id, let index = feed.dramas.firstIndex(where: { $0.id == id }) else {
+                stopSpeaking()
+                return
+            }
+            scheduleSpeak(feed.dramas[index].title)
             if feed.dramas.count - index <= 10 {
                 feed.loadMoreIfNeeded(nearEnd: true)
             }
@@ -121,6 +137,7 @@ struct FeedHeroView: View {
         let isFocused = focusedID == drama.id
         let isLoading = launcher.loadingDramaID == drama.id
         return Button {
+            stopSpeaking()
             launcher.play(drama, store: store)
         } label: {
             VStack(alignment: .leading, spacing: 14) {
@@ -190,6 +207,40 @@ struct FeedHeroView: View {
         guard force || loadedSource != source || feed.dramas.isEmpty else { return }
         await feed.load(source: source, force: force || loadedSource != source)
         loadedSource = source
+    }
+
+    private func scheduleSpeak(_ title: String) {
+        stopSpeaking()
+        guard speakDramaTitle, !title.isEmpty else { return }
+        speakTask = Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled, speakDramaTitle else { return }
+            TitleSpeaker.shared.speak(title)
+        }
+    }
+
+    private func stopSpeaking() {
+        speakTask?.cancel()
+        speakTask = nil
+        TitleSpeaker.shared.stop()
+    }
+}
+
+@MainActor
+private final class TitleSpeaker {
+    static let shared = TitleSpeaker()
+    private let synthesizer = AVSpeechSynthesizer()
+
+    func speak(_ text: String) {
+        if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
+        utterance.rate = AVSpeechUtteranceDefaultSpeechRate
+        synthesizer.speak(utterance)
+    }
+
+    func stop() {
+        if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
     }
 }
 

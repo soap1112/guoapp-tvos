@@ -19,6 +19,7 @@ struct SettingsView: View {
     @AppStorage("preferredQuality") private var preferredQuality = 0
     @AppStorage("playbackSpeed") private var playbackSpeed = 1.0
     @AppStorage("heroAutoplay") private var heroAutoplay = true
+    @AppStorage("speakDramaTitle") private var speakDramaTitle = true
     @AppStorage("videoEnhancement") private var videoEnhancement = false
 
     /// 弹窗选择的类别。
@@ -179,6 +180,8 @@ struct SettingsView: View {
             TVToggleRow(title: "自动连播", isOn: $autoAdvance)
             TVSettingDivider()
             TVToggleRow(title: "推荐页自动播放", isOn: $heroAutoplay)
+            TVSettingDivider()
+            TVToggleRow(title: "朗读短剧标题", isOn: $speakDramaTitle)
             TVSettingDivider()
             TVValueRow(title: "清晰度", value: Self.qualityLabel(preferredQuality)) {
                 activePicker = .quality
