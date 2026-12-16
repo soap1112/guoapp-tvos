@@ -4,12 +4,13 @@ struct ContentView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var store: Store
     @State private var showLoginPrompt = false
-    @State private var promptedLogin = false
+    @State private var ready = false
+    @State private var launchAttempt = 0
 
     var body: some View {
         ZStack {
             TVTheme.background.ignoresSafeArea()
-            if !appState.initialized {
+            if !ready {
                 launchScreen
             } else {
                 // 用 UITabBarController 保持所有标签页存活：切标签不销毁视图，
@@ -19,27 +20,29 @@ struct ContentView: View {
                     .ignoresSafeArea()
             }
         }
-        .task {
+        .task(id: launchAttempt) {
             DiagnosticLog.record("launch")
             await appState.bootstrap()
-            if appState.initialized {
-                await store.syncHongguoAccountToCore()
-                if store.hongguoAccount == nil && !promptedLogin {
-                    promptedLogin = true
-                    showLoginPrompt = true
-                }
-                await store.syncHongguoCloudHistory()
-                Task.detached(priority: .background) {
-                    DiskCacheCleaner.clean()
-                }
+            guard appState.initialized, !Task.isCancelled, !ready, !showLoginPrompt else { return }
+            await store.syncHongguoAccountToCore()
+            guard !Task.isCancelled else { return }
+            if appState.selectedSource == "hongguo", store.hongguoAccount == nil {
+                showLoginPrompt = true
+            } else {
+                ready = true
+            }
+            await store.syncHongguoCloudHistory()
+            Task.detached(priority: .background) {
+                DiskCacheCleaner.clean()
             }
         }
-        .sheet(isPresented: $showLoginPrompt) {
+        .fullScreenCover(isPresented: $showLoginPrompt, onDismiss: { ready = true }) {
             HongguoLoginView()
                 .environmentObject(store)
         }
         // 「App 挂起后任何一集都播不了」：回到前台时恢复核心的本机播放服务，并记进诊断日志。
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+            TitleSpeaker.shared.stop()
             recordGateway("willResignActive")
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
@@ -98,7 +101,7 @@ struct ContentView: View {
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: 640)
                         TVPrimaryButton(title: "重试", icon: "arrow.clockwise") {
-                            Task { await appState.bootstrap() }
+                            launchAttempt += 1
                         }
                     }
                 } else {

@@ -98,7 +98,9 @@ struct TVPosterImage: View {
             }
         }
         .aspectRatio(2 / 3, contentMode: .fit)
-        .overlay(alignment: .bottomLeading) { metricsOverlay }
+        .overlay(alignment: .bottomLeading) {
+            if image != nil { metricsOverlay }
+        }
         .clipped()
         .animation(.easeIn(duration: 0.25), value: image != nil)
         .task(id: imageKey) {
@@ -114,7 +116,7 @@ struct TVPosterImage: View {
         let items = Self.metricItems(for: drama)
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(items, id: \.label) { item in
+                ForEach(items, id: \.icon) { item in
                     HStack(spacing: 5) {
                         Image(systemName: item.icon)
                             .font(.system(size: 13, weight: .bold))
@@ -151,8 +153,9 @@ struct TVPosterImage: View {
         let heat = formatMetric(drama.heat)
         if !heat.isEmpty { result.append(MetricItem(icon: "flame.fill", label: heat, color: .orange)) }
         let views = formatMetric(drama.views)
-        if !views.isEmpty && views != heat { result.append(MetricItem(icon: "play.fill", label: views, color: .white.opacity(0.9))) }
-        if let score = drama.score?.trimmingCharacters(in: .whitespacesAndNewlines), !score.isEmpty, score != "0" {
+        if !views.isEmpty { result.append(MetricItem(icon: "play.fill", label: views, color: .white.opacity(0.9))) }
+        if let score = drama.score?.trimmingCharacters(in: .whitespacesAndNewlines), !score.isEmpty,
+           Double(score).map({ $0.isFinite && $0 > 0 }) ?? true {
             result.append(MetricItem(icon: "star.fill", label: score, color: .yellow))
         }
         return result
@@ -160,9 +163,9 @@ struct TVPosterImage: View {
 
     private static func formatMetric(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed != "0" else { return "" }
         guard let value = Double(trimmed) else { return trimmed }
-        if value >= 100_000_000 { return String(format: "%.1f亿", value / 100_000_000) }
+        guard value.isFinite, value >= 1 else { return "" }
+        if value >= 99_999_500 { return String(format: "%.1f亿", value / 100_000_000) }
         if value >= 10_000 { return String(format: "%.1f万", value / 10_000) }
         return "\(Int(value))"
     }
