@@ -1,8 +1,17 @@
 diff --git a/native/core/provider_hongguo_recommendations.go b/native/core/provider_hongguo_recommendations.go
+index fae7611..0d3f00d 100644
 --- a/native/core/provider_hongguo_recommendations.go
 +++ b/native/core/provider_hongguo_recommendations.go
-@@ -170,6 +170,7 @@ func (downloader *Downloader) fetchHongguoFeedRecommendations(ctx context.Context, query hongguoRecommendationQuery, tabType, bottomTab string) (hongguoRecommendationPage, error) {
- 	seen := make(map[string]bool, len(query.Seen))
+@@ -129,7 +129,7 @@ func (downloader *Downloader) fetchHongguoRecommendations(ctx context.Context, q
+ 	if len(rows) > 0 && validRows == 0 {
+ 		return hongguoRecommendationPage{}, errors.New("红果推荐未返回可识别的剧集")
+ 	}
+-	if hasMore && (next <= query.Offset || next > 1_000_000 || len(page.Dramas) == 0) {
++	if hasMore && (next <= query.Offset || next > 1_000_000) {
+ 		return hongguoRecommendationPage{}, errors.New("红果推荐分页未前进，可重试或重新获取")
+ 	}
+ 	page.NextOffset, page.HasMore, page.SessionID = next, hasMore, mapString(data, "session_id")
+@@ -172,6 +172,7 @@ func (downloader *Downloader) fetchHongguoFeedRecommendations(ctx context.Contex
  	for _, id := range query.Seen {
  		seen[strings.TrimPrefix(id, "hongguo:")] = true
  	}
@@ -10,3 +19,12 @@ diff --git a/native/core/provider_hongguo_recommendations.go b/native/core/provi
  	page := hongguoRecommendationPage{Dramas: []Drama{}, NextOffset: query.Offset, SessionID: query.SessionID, CellID: query.CellID, ShowType: query.ShowType, HasMore: true}
  	validRows := 0
  	for attempt := 0; attempt < 3 && len(page.Dramas) == 0 && page.HasMore; attempt++ {
+@@ -266,7 +267,7 @@ func (downloader *Downloader) fetchHongguoFeedRecommendations(ctx context.Contex
+ 	if validRows == 0 {
+ 		return hongguoRecommendationPage{}, errors.New("红果推荐未返回可识别的剧集")
+ 	}
+-	if len(page.Dramas) == 0 || page.NextOffset > 1_000_000 {
++	if page.NextOffset > 1_000_000 {
+ 		return hongguoRecommendationPage{}, errors.New("红果推荐分页未前进，可重试或重新获取")
+ 	}
+ 	return page, ctx.Err()

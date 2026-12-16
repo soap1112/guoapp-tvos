@@ -29,7 +29,7 @@ struct UpNextRow: View {
                 .padding(.vertical, 20)
                 .padding(.horizontal, 12)
             }
-            .frame(width: 1192, alignment: .leading)
+            .frame(width: 1192, height: dramas.isEmpty ? 0 : nil, alignment: .leading)
             .clipped()
         }
         .focusSection()
@@ -66,7 +66,6 @@ struct UpNextRow: View {
             }
             .buttonStyle(TVPressButtonStyle())
             .focused($refreshFocused)
-            .disabled(refreshing)
             .opacity(refreshing ? 0.6 : 1)
             .scaleEffect(refreshFocused && !reduceMotion ? TVTheme.buttonScale : 1)
             .animation(reduceMotion ? nil : TVTheme.focusAnimation, value: refreshFocused)

@@ -96,8 +96,8 @@ struct FeedHeroView: View {
         .onChange(of: feed.current?.id) { id in
             if let id { selection.commit(id) }
         }
-        .onChange(of: feed.dramas.count) { _ in
-            if rowFocused { upNextFreeze.appendMissing(from: feed.upNext.map(\.id)) }
+        .onChange(of: feed.upNext.map(\.id)) { ids in
+            if rowFocused { upNextFreeze.appendMissing(from: ids) }
         }
         // 只有选定的剧变了（按下海报、播完换下一部）才换会话；预览只换封面和介绍，不重新加载。
         .onChange(of: selection.committedID) { _ in
@@ -180,7 +180,7 @@ struct FeedHeroView: View {
                     onEpisodes: { path.append(shown) }
                 )
                 .opacity(rowFocused ? 0.45 : 1)
-                if !upNextDramas.isEmpty {
+                if feed.current != nil {
                     UpNextRow(
                         dramas: upNextDramas,
                         refreshing: feed.refreshing,
@@ -327,7 +327,7 @@ struct FeedHeroView: View {
         selection.commit(drama.id)
         feed.select(drama)
         // 像以前一样刷新这一行（换成新 hero 之后的那一组）；按下后 1.5 秒内不自动预览（PreviewSelection）。
-        upNextFreeze.refresh(currentIDs: feed.upNext.map(\.id))
+        if !feed.upNext.isEmpty { upNextFreeze.refresh(currentIDs: feed.upNext.map(\.id)) }
     }
 }
 
