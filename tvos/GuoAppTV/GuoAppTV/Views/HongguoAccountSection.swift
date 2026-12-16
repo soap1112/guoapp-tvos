@@ -9,7 +9,7 @@ struct HongguoAccountSection: View {
     @State private var confirmLogout = false
 
     var body: some View {
-        TVSettingGroup(title: "红果账号") {
+        Section("红果账号") {
             if let account = store.hongguoAccount {
                 loggedInContent(account)
             } else {
@@ -27,17 +27,18 @@ struct HongguoAccountSection: View {
         }
     }
 
-    @ViewBuilder
     private var loggedOutContent: some View {
-        TVValueRow(title: "扫码登录", value: "同步手机记录") {
+        Button {
             showLogin = true
+        } label: {
+            LabeledContent("扫码登录", value: "同步手机记录")
         }
     }
 
     @ViewBuilder
     private func loggedInContent(_ account: HongguoAccount) -> some View {
         if store.authExpired {
-            TVSettingRow {
+            Button {
                 showLogin = true
             } label: {
                 HStack(spacing: 14) {
@@ -58,18 +59,14 @@ struct HongguoAccountSection: View {
                         .foregroundColor(TVTheme.textTertiary)
                 }
             }
-            TVSettingDivider()
         }
 
         accountHeaderRow(account)
-        TVSettingDivider()
         syncRow
-        TVSettingDivider()
-        TVValueRow(title: "切换账号", value: "") {
+        Button("切换账号") {
             showLogin = true
         }
-        TVSettingDivider()
-        TVSettingRow {
+        Button {
             confirmLogout = true
         } label: {
             Text("退出登录")
@@ -80,7 +77,7 @@ struct HongguoAccountSection: View {
 
     private var syncRow: some View {
         let syncing = manualSyncInFlight || store.cloudSyncState == .syncing
-        return TVSettingRow {
+        return Button {
             guard !syncing else { return }
             manualSyncInFlight = true
             Task {
@@ -88,18 +85,12 @@ struct HongguoAccountSection: View {
                 await store.syncHongguoCloudHistory(force: true)
             }
         } label: {
-            Text("立即同步")
-                .font(.system(size: TVTheme.TextSize.body, weight: .medium))
-            Spacer()
-            Text(syncing ? "正在同步…" : syncStatusLabel)
-                .font(.system(size: TVTheme.TextSize.body))
-                .foregroundColor(TVTheme.textSecondary)
-                .lineLimit(1)
-            ZStack {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: TVTheme.TextSize.caption2, weight: .semibold))
-                    .foregroundColor(TVTheme.textTertiary)
-                    .opacity(syncing ? 0 : 1)
+            HStack {
+                Text("立即同步")
+                Spacer()
+                Text(syncing ? "正在同步…" : syncStatusLabel)
+                    .foregroundColor(TVTheme.textSecondary)
+                    .lineLimit(1)
                 if syncing {
                     ProgressView()
                         .controlSize(.small)
@@ -107,7 +98,6 @@ struct HongguoAccountSection: View {
                         .transition(.opacity)
                 }
             }
-            .frame(width: 28)
         }
         .animation(reduceMotion ? nil : TVTheme.feedbackAnimation, value: syncing)
     }
@@ -123,8 +113,6 @@ struct HongguoAccountSection: View {
                 .lineLimit(1)
             Spacer()
         }
-        .padding(.horizontal, 28)
-        .padding(.vertical, 20)
     }
 
     private var syncStatusLabel: String {

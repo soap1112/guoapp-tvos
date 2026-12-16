@@ -99,15 +99,33 @@ struct FeedHeroView: View {
     }
 
     private func posterCard(_ drama: Drama) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            posterButton(drama)
+            FeedPosterMetadata(drama: drama, isFocused: focusedID == drama.id)
+        }
+        .zIndex(focusedID == drama.id ? 1 : 0)
+    }
+
+    private func posterButton(_ drama: Drama) -> some View {
         let isLoading = launcher.loadingDramaID == drama.id
         return Button {
             stopSpeaking()
             launcher.play(drama, store: store)
         } label: {
-            FeedPosterLabel(drama: drama, isLoading: isLoading)
+            TVPosterImage(drama: drama)
+                .overlay {
+                    if isLoading {
+                        ZStack {
+                            Color.black.opacity(0.45)
+                            ProgressView()
+                        }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: TVTheme.posterRadius, style: .continuous))
         }
-        .buttonStyle(TVPressButtonStyle())
+        .buttonStyle(.card)
         .focused($focusedID, equals: drama.id)
+        .accessibilityLabel(drama.title)
         .contextMenu {
             Button {
                 path.append(drama)
@@ -187,40 +205,25 @@ private struct FeedHeader: View {
     }
 }
 
-private struct FeedPosterLabel: View {
+private struct FeedPosterMetadata: View {
     let drama: Drama
-    let isLoading: Bool
-    @Environment(\.isFocused) private var isFocused
+    let isFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            TVPosterImage(drama: drama)
-                .overlay {
-                    if isLoading {
-                        ZStack {
-                            Color.black.opacity(0.45)
-                            ProgressView()
-                        }
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: TVTheme.posterRadius, style: .continuous))
-                .tvFocusEffect(focused: isFocused, scale: TVTheme.focusScale, cornerRadius: TVTheme.posterRadius, stroke: false)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(drama.title)
-                    .font(.system(size: TVTheme.TextSize.callout, weight: .semibold))
-                    .foregroundColor(isFocused ? TVTheme.textPrimary : TVTheme.textSecondary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                if let subtitle = subtitle {
-                    Text(subtitle)
-                        .font(.system(size: TVTheme.TextSize.caption2))
-                        .foregroundColor(TVTheme.textTertiary)
-                        .lineLimit(1)
-                }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(drama.title)
+                .font(.system(size: TVTheme.TextSize.callout, weight: .semibold))
+                .foregroundColor(isFocused ? TVTheme.textPrimary : TVTheme.textSecondary)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.system(size: TVTheme.TextSize.caption2))
+                    .foregroundColor(TVTheme.textTertiary)
+                    .lineLimit(1)
             }
-            .padding(.horizontal, 4)
         }
-        .zIndex(isFocused ? 1 : 0)
+        .padding(.horizontal, 4)
     }
 
     private var subtitle: String? {

@@ -118,8 +118,7 @@ private struct PosterFocusPrefetch: ViewModifier {
 
 // MARK: - 海报卡片
 
-/// 焦点海报卡：整卡可聚焦，进入详情页。
-/// 海报表面用细高光标记焦点，标题与副标题跟随卡片缩放。
+/// 海报获得原生卡片焦点，标题与副标题显示在下方。
 struct TVPosterCard: View {
     let drama: Drama
     var title: String? = nil
@@ -143,16 +142,19 @@ struct TVPosterCard: View {
     @Environment(\.onPosterFocus) private var onPosterFocus
 
     var body: some View {
-        Group {
-            if let onSelect {
-                Button(action: onSelect) { card }
-            } else {
-                NavigationLink(value: linkValue ?? drama) { card }
+        VStack(alignment: .leading, spacing: 12) {
+            Group {
+                if let onSelect {
+                    Button(action: onSelect) { poster }
+                } else {
+                    NavigationLink(value: linkValue ?? drama) { poster }
+                }
             }
+            .buttonStyle(.card)
+            .focused($focused)
+            .accessibilityLabel(title ?? drama.title)
+            metadata
         }
-        .buttonStyle(TVPressButtonStyle())
-        .focused($focused)
-        .tvFocusEffect(focused: focused, scale: TVTheme.focusScale, cornerRadius: TVTheme.posterRadius, stroke: false)
         .zIndex(focused ? 1 : 0)
         .onChange(of: focused) { isFocused in
             // 系列卡片预取的是点进去的那一部。
@@ -166,28 +168,25 @@ struct TVPosterCard: View {
         .onDisappear { TitleSpeaker.shared.stop(owner: speechOwner) }
     }
 
-    private var card: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            poster
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title ?? drama.title)
-                    .font(.system(size: TVTheme.TextSize.caption, weight: .bold))
-                    .foregroundColor(TVTheme.textPrimary)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)
-                if let subtitle, !subtitle.isEmpty {
-                    Text(subtitle)
-                        .font(.system(size: TVTheme.TextSize.caption2))
-                        .foregroundColor(focused ? TVTheme.textSecondary : TVTheme.textTertiary)
-                        .lineLimit(1)
-                }
-                if let progress, progress > 0.005 {
-                    TVProgressBar(fraction: progress)
-                        .frame(height: 4)
-                        .padding(.top, 2)
-                } else if subtitle != nil {
-                    Color.clear.frame(height: 6)
-                }
+    private var metadata: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title ?? drama.title)
+                .font(.system(size: TVTheme.TextSize.caption, weight: .bold))
+                .foregroundColor(TVTheme.textPrimary)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)
+            if let subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.system(size: TVTheme.TextSize.caption2))
+                    .foregroundColor(focused ? TVTheme.textSecondary : TVTheme.textTertiary)
+                    .lineLimit(1)
+            }
+            if let progress, progress > 0.005 {
+                TVProgressBar(fraction: progress)
+                    .frame(height: 4)
+                    .padding(.top, 2)
+            } else if subtitle != nil {
+                Color.clear.frame(height: 6)
             }
         }
     }
@@ -195,11 +194,6 @@ struct TVPosterCard: View {
     private var poster: some View {
         TVPosterImage(drama: drama)
             .clipShape(RoundedRectangle(cornerRadius: TVTheme.posterRadius, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: TVTheme.posterRadius, style: .continuous)
-                    .strokeBorder(TVTheme.textPrimary.opacity(focused ? 0.8 : 0), lineWidth: 2)
-                    .allowsHitTesting(false)
-            }
             .overlay(alignment: .topLeading) { rankBadge }
             .overlay(alignment: .topTrailing) { cornerBadge }
             .overlay {

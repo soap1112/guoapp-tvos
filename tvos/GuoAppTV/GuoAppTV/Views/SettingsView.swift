@@ -1,14 +1,10 @@
 import SwiftUI
 
-/// 「我的」（第四阶段 · 布局 A，见 docs/superpowers/specs/assets/phase4-mine-layout-a.html）：
-/// 顶部应用图标、名称、版本与核心版本；四个观看统计；下面两栏分组设置——
-/// 播放 / 推荐（左），追剧 / 站源 / 存储与关于（右）。配置项与存储键（AppStorage）沿用原来的。
 struct SettingsView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var store: Store
     @ObservedObject private var checker = FollowUpdateChecker.shared
     @State private var confirmClearHistory = false
-    @State private var activePicker: ActivePicker?
     @State private var showsAboutSheet = false
     /// Caches 文件夹占用（后台算出）；nil 表示还在算。
     @State private var storageBytes: Int64?
@@ -21,12 +17,6 @@ struct SettingsView: View {
     @AppStorage("speakDramaTitle") private var speakDramaTitle = true
     @AppStorage("speakDramaLanguage") private var speakDramaLanguage = "zh-CN"
     @AppStorage("videoEnhancement") private var videoEnhancement = false
-
-    /// 弹窗选择的类别。
-    private enum ActivePicker: String, Identifiable {
-        case quality, speed, danmakuLines, speechLanguage
-        var id: String { rawValue }
-    }
 
     /// 清晰度选项：与 iOS 端一致，0 = 自动 · 优先高清。
     private static let qualityOptions = [0, 1080, 720, 480]
@@ -46,30 +36,16 @@ struct SettingsView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 40) {
+            Form {
+                Section {
                     header
                     statTiles
-                    HStack(alignment: .top, spacing: 40) {
-                        VStack(alignment: .leading, spacing: TVTheme.sectionSpacing) {
-                            playbackGroup
-                        }
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                        VStack(alignment: .leading, spacing: TVTheme.sectionSpacing) {
-                            HongguoAccountSection()
-                            followGroup
-                            if appState.allSources { sourceGroup }
-                            systemGroup
-                        }
-                        .frame(maxWidth: .infinity, alignment: .topLeading)
-                    }
                 }
-                .padding(.horizontal, 80)
-                .padding(.top, 40)
-                .padding(.bottom, 60)
-            }
-            .sheet(item: $activePicker) { picker in
-                pickerSheet(picker)
+                playbackGroup
+                HongguoAccountSection()
+                followGroup
+                if appState.allSources { sourceGroup }
+                systemGroup
             }
             .sheet(isPresented: $showsAboutSheet) {
                 aboutSheet
@@ -176,46 +152,51 @@ struct SettingsView: View {
     // MARK: - 播放
 
     private var playbackGroup: some View {
-        TVSettingGroup(title: "播放") {
-            TVToggleRow(title: "自动连播", isOn: $autoAdvance)
-            TVSettingDivider()
-            TVToggleRow(title: "朗读短剧标题", isOn: $speakDramaTitle)
+        Section("播放") {
+            Toggle("自动连播", isOn: $autoAdvance)
+            Toggle("朗读短剧标题", isOn: $speakDramaTitle)
                 .onChange(of: speakDramaTitle) { enabled in
                     if !enabled { TitleSpeaker.shared.stop() }
                 }
-            TVSettingDivider()
-            TVValueRow(title: "朗读语音", value: Self.speechLanguageLabel(speakDramaLanguage)) {
-                activePicker = .speechLanguage
+            Picker("朗读语音", selection: $speakDramaLanguage) {
+                ForEach(Self.speechLanguageOptions, id: \.code) { option in
+                    Text(option.label).tag(option.code)
+                }
             }
-            TVSettingDivider()
-            TVValueRow(title: "清晰度", value: Self.qualityLabel(preferredQuality)) {
-                activePicker = .quality
+            Picker("清晰度", selection: $preferredQuality) {
+                ForEach(Self.qualityOptions, id: \.self) { quality in
+                    Text(Self.qualityLabel(quality)).tag(quality)
+                }
             }
-            TVSettingDivider()
-            TVValueRow(title: "播放倍速", value: String(format: "%.2fx", playbackSpeed)) {
-                activePicker = .speed
+            Picker("播放倍速", selection: $playbackSpeed) {
+                ForEach(Self.speedOptions, id: \.self) { speed in
+                    Text(String(format: "%.2fx", speed)).tag(speed)
+                }
             }
-            TVSettingDivider()
-            TVToggleRow(title: "弹幕", isOn: $danmakuEnabled)
-            TVSettingDivider()
-            TVValueRow(title: "弹幕行数", value: "\(danmakuMaxLines) 行") {
-                activePicker = .danmakuLines
+            Toggle("弹幕", isOn: $danmakuEnabled)
+            Picker("弹幕行数", selection: $danmakuMaxLines) {
+                ForEach(Self.danmakuLineOptions, id: \.self) { lines in
+                    Text(Self.danmakuLineLabel(lines)).tag(lines)
+                }
             }
-            TVSettingDivider()
-            TVToggleRow(title: "画质增强", isOn: $videoEnhancement)
+            Toggle("画质增强", isOn: $videoEnhancement)
         }
+        .pickerStyle(.navigationLink)
     }
 
     // MARK: - 追剧
 
     private var followGroup: some View {
-        TVSettingGroup(title: "追剧") {
-            TVValueRow(title: "检查追剧更新", value: followCheckLabel) {
+        Section("追剧") {
+            Button {
                 checker.checkIfDue(store: store, force: true)
+            } label: {
+                LabeledContent("检查追剧更新", value: followCheckLabel)
             }
-            TVSettingDivider()
-            TVValueRow(title: "清除观看记录", value: store.recentHistory.isEmpty ? "暂无记录" : "") {
+            Button {
                 confirmClearHistory = true
+            } label: {
+                LabeledContent("清除观看记录", value: store.recentHistory.isEmpty ? "暂无记录" : "")
             }
         }
     }
@@ -230,13 +211,9 @@ struct SettingsView: View {
     // MARK: - 站源（全部站源的版本才有多个可选）
 
     private var sourceGroup: some View {
-        TVSettingGroup(title: "站源") {
-            let sites = SourceSite.available(allSources: appState.allSources)
-            ForEach(Array(sites.enumerated()), id: \.element.id) { index, site in
-                if index > 0 {
-                    TVSettingDivider()
-                }
-                TVSettingRow {
+        Section("站源") {
+            ForEach(SourceSite.available(allSources: appState.allSources), id: \.id) { site in
+                Button {
                     appState.selectedSource = site.id
                 } label: {
                     HStack {
@@ -262,81 +239,30 @@ struct SettingsView: View {
     // MARK: - 系统与关于
 
     private var systemGroup: some View {
-        TVSettingGroup(title: "系统") {
-            TVValueRow(
-                title: "关于与高级",
-                value: storageBytes.map { StorageSize.label(bytes: $0) } ?? ""
-            ) {
+        Section("系统") {
+            Button {
                 showsAboutSheet = true
+            } label: {
+                LabeledContent("关于与高级", value: storageBytes.map { StorageSize.label(bytes: $0) } ?? "")
             }
         }
     }
 
     private var aboutSheet: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            Text("关于与高级")
-                .font(.system(size: TVTheme.TextSize.headline, weight: .semibold))
-            TVSettingGroup(title: "高级") {
-                TVToggleRow(title: "播放诊断", isOn: $diagnosticsEnabled)
+        NavigationStack {
+            Form {
+                Section("高级") {
+                    Toggle("播放诊断", isOn: $diagnosticsEnabled)
+                }
+                Section("信息") {
+                    LabeledContent("缓存空间", value: storageBytes.map { StorageSize.label(bytes: $0) } ?? "计算中…")
+                    LabeledContent("站源", value: SourceSite.available(allSources: appState.allSources)
+                        .first { $0.id == appState.selectedSource }?.name ?? appState.selectedSource)
+                    LabeledContent("版本", value: appVersion)
+                    LabeledContent("核心", value: coreRevision)
+                }
             }
-            TVSettingGroup(title: "信息") {
-                infoRow("缓存空间", storageBytes.map { StorageSize.label(bytes: $0) } ?? "计算中…")
-                TVSettingDivider()
-                infoRow("站源", SourceSite.available(allSources: appState.allSources)
-                    .first { $0.id == appState.selectedSource }?.name ?? appState.selectedSource)
-                TVSettingDivider()
-                infoRow("版本", appVersion)
-                TVSettingDivider()
-                infoRow("核心", coreRevision)
-            }
-        }
-        .padding(44)
-        .frame(width: 720)
-    }
-
-    /// 只显示、不可操作的一行（标题 + 右侧值）。
-    private func infoRow(_ title: String, _ value: String) -> some View {
-        HStack {
-            Text(title)
-                .font(.system(size: TVTheme.TextSize.body, weight: .medium))
-            Spacer()
-            Text(value)
-                .font(.system(size: TVTheme.TextSize.caption))
-                .foregroundColor(TVTheme.textSecondary)
-        }
-        .padding(.horizontal, 28)
-        .padding(.vertical, 20)
-    }
-
-    // MARK: - 选项弹窗
-
-    @ViewBuilder
-    private func pickerSheet(_ picker: ActivePicker) -> some View {
-        switch picker {
-        case .quality:
-            TVOptionSheet(
-                title: "清晰度",
-                options: Self.qualityOptions.map { TVOption(value: $0, label: Self.qualityLabel($0)) },
-                selection: $preferredQuality
-            )
-        case .speed:
-            TVOptionSheet(
-                title: "播放倍速",
-                options: Self.speedOptions.map { TVOption(value: $0, label: String(format: "%.2fx", $0)) },
-                selection: $playbackSpeed
-            )
-        case .danmakuLines:
-            TVOptionSheet(
-                title: "弹幕行数",
-                options: [1, 2, 3, 4, 6].map { TVOption(value: $0, label: Self.danmakuLineLabel($0)) },
-                selection: $danmakuMaxLines
-            )
-        case .speechLanguage:
-            TVOptionSheet(
-                title: "朗读语音",
-                options: Self.speechLanguageOptions.map { TVOption(value: $0.code, label: $0.label) },
-                selection: $speakDramaLanguage
-            )
+            .navigationTitle("关于与高级")
         }
     }
 
@@ -347,10 +273,6 @@ struct SettingsView: View {
         ("zh-TW", "台湾国语（晓臻）"),
         ("en-US", "英语（Jenny）")
     ]
-
-    private static func speechLanguageLabel(_ code: String) -> String {
-        speechLanguageOptions.first { $0.code == code }?.label ?? "普通话"
-    }
 
     private static func danmakuLineLabel(_ value: Int) -> String {
         let descriptions = [1: "极简顶部", 2: "精简顶部", 3: "适中", 4: "常规", 6: "满屏热聊"]
