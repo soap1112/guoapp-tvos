@@ -9,13 +9,12 @@ struct FeedHeroView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var store: Store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @AppStorage("speakDramaTitle") private var speakDramaTitle = true
-    @AppStorage("speakDramaLanguage") private var speakDramaLanguage = "zh-CN"
 
     @StateObject private var feed = FeedModel()
     @StateObject private var launcher = PlaybackLauncher()
 
-    @State private var path: [Drama] = []
+    @State private var path = NavigationPath()
+    @State private var speechOwner = UUID()
     @State private var loadedSource: String?
     @FocusState private var focusedID: String?
     @FocusState private var refreshFocused: Bool
@@ -65,9 +64,9 @@ struct FeedHeroView: View {
         .onReceive(NotificationCenter.default.publisher(for: .hongguoAccountChanged)) { _ in
             Task { await loadFeed(force: true) }
         }
-        .onDisappear { stopSpeaking() }
-        .onChange(of: speakDramaTitle) { enabled in
-            if !enabled { stopSpeaking() }
+        .onDisappear {
+            feed.setRowFocused(false)
+            stopSpeaking()
         }
         .onReceive(NotificationCenter.default.publisher(for: .tabSelectionChanged)) { note in
             if let index = note.object as? Int, index != KeepAliveTabBarController.feedTabIndex {
@@ -91,6 +90,7 @@ struct FeedHeroView: View {
             .padding(.top, 36)
         }
         .onChange(of: focusedID) { id in
+            feed.setRowFocused(id != nil)
             guard let id, let index = feed.dramas.firstIndex(where: { $0.id == id }) else {
                 stopSpeaking()
                 return
@@ -211,11 +211,11 @@ struct FeedHeroView: View {
     }
 
     private func scheduleSpeak(_ title: String) {
-        TitleSpeaker.shared.schedule(title)
+        TitleSpeaker.shared.schedule(title, owner: speechOwner)
     }
 
     private func stopSpeaking() {
-        TitleSpeaker.shared.stop()
+        TitleSpeaker.shared.stop(owner: speechOwner)
     }
 }
 
@@ -225,25 +225,28 @@ final class TitleSpeaker {
     private let synthesizer = AVSpeechSynthesizer()
     private var player: AVAudioPlayer?
     private var speakTask: Task<Void, Never>?
+    private var owner: UUID?
 
-    func schedule(_ text: String) {
+    func schedule(_ text: String, owner: UUID) {
         stop()
         let defaults = UserDefaults.standard
         let enabled = defaults.object(forKey: "speakDramaTitle") as? Bool ?? true
         guard enabled, !text.isEmpty else { return }
+        self.owner = owner
         let language = defaults.string(forKey: "speakDramaLanguage") ?? "zh-CN"
         speakTask = Task {
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled else { return }
-            if let data = await EdgeTTS.synthesize(text: text, code: language), !Task.isCancelled {
-                playAudio(data)
-            } else if !Task.isCancelled {
-                speakFallback(text, language: language == "zh-CN-male" ? "zh-CN" : language)
-            }
+            let data = await EdgeTTS.shared.synthesize(text: text, code: language)
+            guard !Task.isCancelled else { return }
+            if let data, playAudio(data) { return }
+            speakFallback(text, language: language == "zh-CN-male" ? "zh-CN" : language)
         }
     }
 
-    func stop() {
+    func stop(owner: UUID? = nil) {
+        guard owner == nil || owner == self.owner else { return }
+        self.owner = nil
         speakTask?.cancel()
         speakTask = nil
         player?.stop()
@@ -251,12 +254,10 @@ final class TitleSpeaker {
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
     }
 
-    private func playAudio(_ data: Data) {
-        player?.stop()
-        guard let audio = try? AVAudioPlayer(data: data) else { return }
-        audio.prepareToPlay()
-        audio.play()
+    private func playAudio(_ data: Data) -> Bool {
+        guard let audio = try? AVAudioPlayer(data: data), audio.play() else { return false }
         player = audio
+        return true
     }
 
     private func speakFallback(_ text: String, language: String) {
@@ -268,32 +269,34 @@ final class TitleSpeaker {
     }
 }
 
-private enum EdgeTTS {
+private actor EdgeTTS {
+    static let shared = EdgeTTS()
     private static let clientParts = ["6A5AA1D4EAFF4E9F", "B37E23D68491D6F4"]
     private static var clientKey: String { clientParts.joined() }
     private static let maxCacheBytes = 10 * 1024 * 1024
     private static let maxCacheFiles = 300
-    private static let cacheDir: URL = {
+    private let cacheDir: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("TitleTTS", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        return base.appendingPathComponent("TitleTTS", isDirectory: true)
     }()
 
-    static func synthesize(text: String, code: String) async -> Data? {
-        let voice = voiceName(for: code)
+    func synthesize(text: String, code: String) async -> Data? {
+        guard !Task.isCancelled else { return nil }
+        let voice = Self.voiceName(for: code)
         let cacheURL = cacheFile(text: text, voice: voice)
         if let cached = try? Data(contentsOf: cacheURL), !cached.isEmpty {
             try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: cacheURL.path)
             return cached
         }
-        guard let audio = try? await fetchFromEdge(text: text, voice: voice), !audio.isEmpty else { return nil }
+        guard let audio = try? await Self.fetchFromEdge(text: text, voice: voice),
+              !Task.isCancelled, !audio.isEmpty else { return nil }
+        try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
         try? audio.write(to: cacheURL, options: .atomic)
         pruneCacheIfNeeded()
         return audio
     }
 
-    private static func pruneCacheIfNeeded() {
+    private func pruneCacheIfNeeded() {
         let fm = FileManager.default
         let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
         guard let files = try? fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: keys) else { return }
@@ -302,13 +305,14 @@ private enum EdgeTTS {
             return (url, values.contentModificationDate ?? .distantPast, values.fileSize ?? 0)
         }
         var totalBytes = entries.reduce(0) { $0 + $1.size }
-        guard entries.count > maxCacheFiles || totalBytes > maxCacheBytes else { return }
+        var count = entries.count
+        guard count > Self.maxCacheFiles || totalBytes > Self.maxCacheBytes else { return }
         entries.sort { $0.date < $1.date }
         for entry in entries {
-            guard entries.count > maxCacheFiles * 4 / 5 || totalBytes > maxCacheBytes * 4 / 5 else { break }
-            try? fm.removeItem(at: entry.url)
+            guard count > Self.maxCacheFiles * 4 / 5 || totalBytes > Self.maxCacheBytes * 4 / 5 else { break }
+            guard (try? fm.removeItem(at: entry.url)) != nil else { continue }
             totalBytes -= entry.size
-            entries.removeFirst()
+            count -= 1
         }
     }
 
@@ -322,7 +326,7 @@ private enum EdgeTTS {
         }
     }
 
-    private static func cacheFile(text: String, voice: String) -> URL {
+    private func cacheFile(text: String, voice: String) -> URL {
         let digest = SHA256.hash(data: Data("\(voice)|\(text)".utf8))
         let hex = digest.map { String(format: "%02x", $0) }.joined()
         return cacheDir.appendingPathComponent("\(hex).mp3")
@@ -348,9 +352,24 @@ private enum EdgeTTS {
         request.setValue("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Edg/130.0.0.0", forHTTPHeaderField: "User-Agent")
 
         let ws = URLSession.shared.webSocketTask(with: request)
-        ws.resume()
-        defer { ws.cancel(with: .normalClosure, reason: nil) }
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(10))
+            ws.cancel(with: .goingAway, reason: nil)
+        }
+        defer {
+            timeout.cancel()
+            ws.cancel(with: .normalClosure, reason: nil)
+        }
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            ws.resume()
+            return try await receiveAudio(ws, text: text, voice: voice)
+        } onCancel: {
+            ws.cancel(with: .goingAway, reason: nil)
+        }
+    }
 
+    private static func receiveAudio(_ ws: URLSessionWebSocketTask, text: String, voice: String) async throws -> Data {
         let config = "Content-Type:application/json; charset=utf-8\r\nPath:speech.config\r\n\r\n"
             + "{\"context\":{\"synthesis\":{\"audio\":{\"metadataoptions\":{\"sentenceBoundaryEnabled\":\"false\",\"wordBoundaryEnabled\":\"false\"},"
             + "\"outputFormat\":\"audio-24khz-48kbitrate-mono-mp3\"}}}}"
@@ -367,21 +386,24 @@ private enum EdgeTTS {
         try await ws.send(.string(ssml))
 
         var audio = Data()
-        while !Task.isCancelled {
+        while true {
+            try Task.checkCancellation()
             let message = try await ws.receive()
             switch message {
             case .data(let frame):
                 guard frame.count > 2 else { continue }
                 let headerLen = Int(frame[0]) << 8 | Int(frame[1])
                 let offset = 2 + headerLen
-                if offset < frame.count { audio.append(frame[offset...]) }
+                if offset < frame.count {
+                    guard frame.count - offset <= maxCacheBytes - audio.count else { throw URLError(.dataLengthExceedsMaximum) }
+                    audio.append(frame[offset...])
+                }
             case .string(let payload):
                 if payload.contains("Path:turn.end") { return audio }
             @unknown default:
                 break
             }
         }
-        return audio
     }
 }
 

@@ -191,6 +191,7 @@ struct TVPosterCard: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
+    @State private var speechOwner = UUID()
     @Environment(\.onPosterFocus) private var onPosterFocus
 
     var body: some View {
@@ -209,9 +210,12 @@ struct TVPosterCard: View {
             // 系列卡片预取的是点进去的那一部。
             if isFocused {
                 onPosterFocus?.perform(linkValue ?? drama)
-                TitleSpeaker.shared.schedule(title ?? drama.title)
+                TitleSpeaker.shared.schedule(title ?? drama.title, owner: speechOwner)
+            } else {
+                TitleSpeaker.shared.stop(owner: speechOwner)
             }
         }
+        .onDisappear { TitleSpeaker.shared.stop(owner: speechOwner) }
     }
 
     private var card: some View {

@@ -18,7 +18,6 @@ struct SettingsView: View {
     @AppStorage("playbackDiagnostics") private var diagnosticsEnabled = false
     @AppStorage("preferredQuality") private var preferredQuality = 0
     @AppStorage("playbackSpeed") private var playbackSpeed = 1.0
-    @AppStorage("heroAutoplay") private var heroAutoplay = true
     @AppStorage("speakDramaTitle") private var speakDramaTitle = true
     @AppStorage("speakDramaLanguage") private var speakDramaLanguage = "zh-CN"
     @AppStorage("videoEnhancement") private var videoEnhancement = false
@@ -180,9 +179,10 @@ struct SettingsView: View {
         TVSettingGroup(title: "播放") {
             TVToggleRow(title: "自动连播", isOn: $autoAdvance)
             TVSettingDivider()
-            TVToggleRow(title: "推荐页自动播放", isOn: $heroAutoplay)
-            TVSettingDivider()
             TVToggleRow(title: "朗读短剧标题", isOn: $speakDramaTitle)
+                .onChange(of: speakDramaTitle) { enabled in
+                    if !enabled { TitleSpeaker.shared.stop() }
+                }
             TVSettingDivider()
             TVValueRow(title: "朗读语音", value: Self.speechLanguageLabel(speakDramaLanguage)) {
                 activePicker = .speechLanguage

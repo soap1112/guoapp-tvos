@@ -71,7 +71,6 @@ final class PlaybackLauncher: ObservableObject {
 extension PlaybackLauncher {
     /// 已有分集列表时直接弹出播放页（详情页点分集、继续观看按钮），与 play 共用同一个播放页与防重入。
     func present(drama: Drama, episodes: [Episode], startIndex: Int, startPosition: Double, store: Store? = nil) {
-        TitleSpeaker.shared.stop()
         guard LaunchGate.canStart(loadingDramaID: loadingDramaID, presenting: session != nil),
               episodes.indices.contains(startIndex),
               let resolvedStore = store ?? boundStore
@@ -86,6 +85,7 @@ extension PlaybackLauncher {
     }
 
     private func startSession(drama: Drama, episodes: [Episode], startIndex: Int, startPosition: Double, store: Store) {
+        TitleSpeaker.shared.stop()
         let newSession = PlaybackSession(
             drama: drama,
             episodes: episodes,

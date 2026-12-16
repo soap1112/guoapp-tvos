@@ -22,6 +22,7 @@ final class FeedModel: ObservableObject {
     /// 推荐流还能不能往后取（取完一批后由核心告知，或红果多池接力尚未耗尽）。
     @Published private var hasMore = false
     private var paginationTask: Task<Void, Never>?
+    private var pendingNearEnd = false
     /// 连续几批没有新剧（见 FeedPaging.afterBatch）。
     private var emptyBatches = 0
     private var pool = FeedLoader.initialPool
@@ -51,6 +52,7 @@ final class FeedModel: ObservableObject {
         refreshTask?.cancel()
         paginationTask?.cancel()
         if self.source != source {
+            pendingNearEnd = false
             deferred = nil
             awaitingNextDrama = false
             state = .loading
@@ -174,7 +176,10 @@ final class FeedModel: ObservableObject {
     /// hero 之后剩下的不够填满「接下来」或横向焦点接近末尾时往后取一批，接在剧单后面（FeedPaging）。
     /// 网络错误时不把 hasMore 锁死为 false，保留下次焦点移动/切剧时的重试能力。
     func loadMoreIfNeeded(nearEnd: Bool = false) {
+        pendingNearEnd = pendingNearEnd || nearEnd
         guard paginationTask == nil, refreshTask == nil else { return }
+        let nearEnd = pendingNearEnd
+        pendingNearEnd = false
         if nearEnd, let batch = deferred {
             deferred = nil
             applyFresh(batch, keepVisibleDramas: true)
