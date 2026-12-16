@@ -98,6 +98,7 @@ struct TVPosterImage: View {
             }
         }
         .aspectRatio(2 / 3, contentMode: .fit)
+        .overlay(alignment: .bottomLeading) { metricsOverlay }
         .clipped()
         .animation(.easeIn(duration: 0.25), value: image != nil)
         .task(id: imageKey) {
@@ -106,6 +107,64 @@ struct TVPosterImage: View {
             let image = await PosterCache.shared.image(for: drama, maxPixelSize: pixelSize)
             if !Task.isCancelled, let image { loaded = (key, image) }
         }
+    }
+
+    @ViewBuilder
+    private var metricsOverlay: some View {
+        let items = Self.metricItems(for: drama)
+        if !items.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(items, id: \.label) { item in
+                    HStack(spacing: 5) {
+                        Image(systemName: item.icon)
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundColor(item.color)
+                        Text(item.label)
+                            .font(.system(size: 16, weight: .semibold, design: .rounded))
+                            .foregroundColor(.white)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 26)
+            .padding(.bottom, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                LinearGradient(
+                    colors: [.clear, Color.black.opacity(0.78)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+        }
+    }
+
+    private struct MetricItem {
+        let icon: String
+        let label: String
+        let color: Color
+    }
+
+    private static func metricItems(for drama: Drama) -> [MetricItem] {
+        var result: [MetricItem] = []
+        let heat = formatMetric(drama.heat)
+        if !heat.isEmpty { result.append(MetricItem(icon: "flame.fill", label: heat, color: .orange)) }
+        let views = formatMetric(drama.views)
+        if !views.isEmpty && views != heat { result.append(MetricItem(icon: "play.fill", label: views, color: .white.opacity(0.9))) }
+        if let score = drama.score?.trimmingCharacters(in: .whitespacesAndNewlines), !score.isEmpty, score != "0" {
+            result.append(MetricItem(icon: "star.fill", label: score, color: .yellow))
+        }
+        return result
+    }
+
+    private static func formatMetric(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed != "0" else { return "" }
+        guard let value = Double(trimmed) else { return trimmed }
+        if value >= 100_000_000 { return String(format: "%.1f亿", value / 100_000_000) }
+        if value >= 10_000 { return String(format: "%.1f万", value / 10_000) }
+        return "\(Int(value))"
     }
 
     private var imageKey: String { "\(drama.id)\0\(drama.cover)\0\(pixelSize)" }
