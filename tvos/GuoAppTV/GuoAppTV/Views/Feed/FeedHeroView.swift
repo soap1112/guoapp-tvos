@@ -271,6 +271,8 @@ final class TitleSpeaker {
 private enum EdgeTTS {
     private static let clientParts = ["6A5AA1D4EAFF4E9F", "B37E23D68491D6F4"]
     private static var clientKey: String { clientParts.joined() }
+    private static let maxCacheBytes = 10 * 1024 * 1024
+    private static let maxCacheFiles = 300
     private static let cacheDir: URL = {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         let dir = base.appendingPathComponent("TitleTTS", isDirectory: true)
@@ -281,10 +283,33 @@ private enum EdgeTTS {
     static func synthesize(text: String, code: String) async -> Data? {
         let voice = voiceName(for: code)
         let cacheURL = cacheFile(text: text, voice: voice)
-        if let cached = try? Data(contentsOf: cacheURL), !cached.isEmpty { return cached }
+        if let cached = try? Data(contentsOf: cacheURL), !cached.isEmpty {
+            try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: cacheURL.path)
+            return cached
+        }
         guard let audio = try? await fetchFromEdge(text: text, voice: voice), !audio.isEmpty else { return nil }
         try? audio.write(to: cacheURL, options: .atomic)
+        pruneCacheIfNeeded()
         return audio
+    }
+
+    private static func pruneCacheIfNeeded() {
+        let fm = FileManager.default
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
+        guard let files = try? fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: keys) else { return }
+        var entries: [(url: URL, date: Date, size: Int)] = files.compactMap { url in
+            guard let values = try? url.resourceValues(forKeys: Set(keys)) else { return nil }
+            return (url, values.contentModificationDate ?? .distantPast, values.fileSize ?? 0)
+        }
+        var totalBytes = entries.reduce(0) { $0 + $1.size }
+        guard entries.count > maxCacheFiles || totalBytes > maxCacheBytes else { return }
+        entries.sort { $0.date < $1.date }
+        for entry in entries {
+            guard entries.count > maxCacheFiles * 4 / 5 || totalBytes > maxCacheBytes * 4 / 5 else { break }
+            try? fm.removeItem(at: entry.url)
+            totalBytes -= entry.size
+            entries.removeFirst()
+        }
     }
 
     private static func voiceName(for code: String) -> String {
