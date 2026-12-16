@@ -20,11 +20,12 @@ struct SettingsView: View {
     @AppStorage("playbackSpeed") private var playbackSpeed = 1.0
     @AppStorage("heroAutoplay") private var heroAutoplay = true
     @AppStorage("speakDramaTitle") private var speakDramaTitle = true
+    @AppStorage("speakDramaLanguage") private var speakDramaLanguage = "zh-CN"
     @AppStorage("videoEnhancement") private var videoEnhancement = false
 
     /// 弹窗选择的类别。
     private enum ActivePicker: String, Identifiable {
-        case quality, speed, danmakuLines
+        case quality, speed, danmakuLines, speechLanguage
         var id: String { rawValue }
     }
 
@@ -183,6 +184,10 @@ struct SettingsView: View {
             TVSettingDivider()
             TVToggleRow(title: "朗读短剧标题", isOn: $speakDramaTitle)
             TVSettingDivider()
+            TVValueRow(title: "朗读语音", value: Self.speechLanguageLabel(speakDramaLanguage)) {
+                activePicker = .speechLanguage
+            }
+            TVSettingDivider()
             TVValueRow(title: "清晰度", value: Self.qualityLabel(preferredQuality)) {
                 activePicker = .quality
             }
@@ -326,7 +331,24 @@ struct SettingsView: View {
                 options: [1, 2, 3, 4, 6].map { TVOption(value: $0, label: Self.danmakuLineLabel($0)) },
                 selection: $danmakuMaxLines
             )
+        case .speechLanguage:
+            TVOptionSheet(
+                title: "朗读语音",
+                options: Self.speechLanguageOptions.map { TVOption(value: $0.code, label: $0.label) },
+                selection: $speakDramaLanguage
+            )
         }
+    }
+
+    private static let speechLanguageOptions: [(code: String, label: String)] = [
+        ("zh-CN", "普通话"),
+        ("zh-HK", "粤语"),
+        ("zh-TW", "台湾国语"),
+        ("en-US", "英语")
+    ]
+
+    private static func speechLanguageLabel(_ code: String) -> String {
+        speechLanguageOptions.first { $0.code == code }?.label ?? "普通话"
     }
 
     private static func danmakuLineLabel(_ value: Int) -> String {

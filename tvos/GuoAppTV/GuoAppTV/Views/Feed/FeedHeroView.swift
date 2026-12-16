@@ -9,6 +9,7 @@ struct FeedHeroView: View {
     @EnvironmentObject private var store: Store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("speakDramaTitle") private var speakDramaTitle = true
+    @AppStorage("speakDramaLanguage") private var speakDramaLanguage = "zh-CN"
 
     @StateObject private var feed = FeedModel()
     @StateObject private var launcher = PlaybackLauncher()
@@ -215,7 +216,7 @@ struct FeedHeroView: View {
         speakTask = Task {
             try? await Task.sleep(for: .milliseconds(350))
             guard !Task.isCancelled, speakDramaTitle else { return }
-            TitleSpeaker.shared.speak(title)
+            TitleSpeaker.shared.speak(title, language: speakDramaLanguage)
         }
     }
 
@@ -231,10 +232,10 @@ private final class TitleSpeaker {
     static let shared = TitleSpeaker()
     private let synthesizer = AVSpeechSynthesizer()
 
-    func speak(_ text: String) {
+    func speak(_ text: String, language: String) {
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
         let utterance = AVSpeechUtterance(string: text)
-        utterance.voice = AVSpeechSynthesisVoice(language: "zh-CN")
+        utterance.voice = AVSpeechSynthesisVoice(language: language)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate
         synthesizer.speak(utterance)
     }
