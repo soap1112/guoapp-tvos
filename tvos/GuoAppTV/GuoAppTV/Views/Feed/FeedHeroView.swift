@@ -1,35 +1,22 @@
 import SwiftUI
 
-/// 推荐页（redfruit 的 FeedHeroScreen）：整屏 hero 播放推荐流里的剧，左侧信息栏，底部「接下来」。
-/// - 进页面 / 换剧时从观看记录续播；离开页面（切标签、进详情、转全屏）就停掉，回来再按观看记录重新起播，
-///   全屏播放里看的进度不会被 hero 回退；
-/// - hero 不记观看进度：「看过的剧」「继续观看」只算全屏播放真正看过的（owner 2026-11-08）；
-/// - 播放键在本页任何位置都是 hero 的暂停 / 继续。
+/// 推荐页（YouTube 风格海报墙）：整屏展示推荐短剧网格，零自动预览，
+/// 选中任意一部直接全屏播放（按观看记录续播），长按可查看详情或追剧；
+/// 顶部提供「换一批」，往下滚动自动多池无限续载。
 struct FeedHeroView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var store: Store
-    @AppStorage("autoAdvance") private var autoAdvance = true
-    /// 「我的」→ 进入推荐页自动播放；关掉时 hero 先停在封面，按播放键或「播放」才开始（不联网）。
-    @AppStorage("heroAutoplay") private var heroAutoplay = true
-    /// 自动播放关着时，用户这次进入推荐页后已经按过播放：之后照常连播、换剧，离开本页再重置。
-    @State private var userStartedHero = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @StateObject private var feed = FeedModel()
-    @StateObject private var hero = HeroPlayback()
+    @StateObject private var launcher = PlaybackLauncher()
 
-    @State private var selection = PreviewSelection(committedID: "")
     @State private var path: [Drama] = []
-    @State private var fullScreenSession: PlaybackSession?
-    @State private var activeFullScreenSession: PlaybackSession?
-    @State private var isVisible = false
-    @State private var rowFocused = false
-    @State private var upNextFreeze = UpNextFreeze()
     @State private var loadedSource: String?
-    @State private var heroTask: Task<Void, Never>?
-    /// hero 还在加载时按了「全屏观看」：会话一建好就转全屏。
-    @State private var pendingFullScreen = false
-    @State private var dwellTask: Task<Void, Never>?
-    @Namespace private var focusScope
+    @FocusState private var focusedID: String?
+    @FocusState private var refreshFocused: Bool
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 44), count: 5)
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -41,14 +28,15 @@ struct FeedHeroView: View {
                     ProducerView(drama: route.drama)
                 }
         }
+        .playbackLauncher(launcher)
     }
 
     private var screen: some View {
-        ZStack(alignment: .topLeading) {
+        ZStack {
             TVTheme.background.ignoresSafeArea()
             switch feed.state {
             case .loading:
-                FeedSkeleton()
+                loadingView
             case .empty:
                 VStack(spacing: 28) {
                     TVStatusView(icon: "sparkles", title: "暂时没有可播放的短剧", message: "稍后再来看看吧", expands: false)
@@ -56,275 +44,152 @@ struct FeedHeroView: View {
                         Task { await loadFeed(force: true) }
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             case .failed(let message):
-                failure(message)
-            case .loaded:
-                if let drama = heroDrama {
-                    stage(drama)
+                TVFailureView(message: message) {
+                    Task { await loadFeed(force: true) }
                 }
+            case .loaded:
+                gridContent
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .ignoresSafeArea()
-        .focusScope(focusScope)
         .task(id: appState.selectedSource) {
             await loadFeed(force: false)
         }
-        .onAppear {
-            isVisible = true
-            // 这部剧最后一集播完：推荐流换下一部（selection 跟着 commit，hero 随之换剧）。
-            hero.onReachedEnd = { [feed] in feed.advance() }
-            startHero()
-        }
-        .onDisappear {
-            isVisible = false
-            userStartedHero = false
-            pendingFullScreen = false
-            dwellTask?.cancel()
-            stopHero()
-        }
-        .onReceive(hero.$session) { session in
-            guard pendingFullScreen, session != nil else { return }
-            // 等这一轮发布结束、hero.session 已经赋值后再转全屏。
-            DispatchQueue.main.async { watchFullScreen() }
-        }
         .onChange(of: feed.state) { state in
-            // 推荐页第一屏出来了（缓存或新取的）：后台检查追剧更新（6 小时内查过的跳过）。
             if state == .loaded { FollowUpdateChecker.shared.checkIfDue(store: store) }
         }
-        .onChange(of: feed.current?.id) { id in
-            if let id { selection.commit(id) }
-        }
-        .onChange(of: feed.upNext.map(\.id)) { ids in
-            if rowFocused { upNextFreeze.appendMissing(from: ids) }
-        }
-        // 只有选定的剧变了（按下海报、播完换下一部）才换会话；预览只换封面和介绍，不重新加载。
-        .onChange(of: selection.committedID) { _ in
-            pendingFullScreen = false
-            startHero()
-        }
-        // 预览：焦点停 1 秒的那部开始实时播放，选定的这部原地暂停；焦点离开这一行时它回来。
-        // 用户按过暂停时预览停在第一帧，换海报、回来都仍停着，直到再按继续（HeroPauseIntent）。
-        // 自动播放关着、还没开始时不预览（不联网、不出声）。
-        .onChange(of: selection.previewID) { previewID in
-            guard let previewID else {
-                hero.endPreview()
-                return
-            }
-            guard !isIdle, let drama = feed.dramas.first(where: { $0.id == previewID }) else { return }
-            hero.startPreview(drama, store: store)
-        }
-        // 切到别的标签时立刻停（不等页面消失的回调，免得推荐的声音再响一两秒）；切回来再起播。
-        .onReceive(NotificationCenter.default.publisher(for: .tabSelectionChanged)) { note in
-            guard let index = note.object as? Int else { return }
-            if index == KeepAliveTabBarController.feedTabIndex {
-                startHero()
-            } else {
-                stopHero()
-            }
-        }
-        .onPlayPauseCommand {
-            togglePlayback()
-        }
-        // 焦点在顶部标签栏时 SwiftUI 收不到播放键，由标签栏容器转发过来（见 KeepAliveTabBarController）。
-        .onReceive(NotificationCenter.default.publisher(for: .feedHeroTogglePlayback)) { _ in
-            if isVisible { togglePlayback() }
-        }
         .onReceive(NotificationCenter.default.publisher(for: .hongguoAccountChanged)) { _ in
-            guard appState.selectedSource == FeedLoader.hongguoSource else { return }
             Task { await loadFeed(force: true) }
         }
-        .fullScreenCover(item: $fullScreenSession, onDismiss: {
-            activeFullScreenSession?.stop()
-            activeFullScreenSession = nil
-            startHero()
-        }) { session in
-            PlayerView(session: session)
-        }
     }
 
-    // MARK: - 布局
-
-    private func stage(_ drama: Drama) -> some View {
-        let shown = hero.session?.drama.id == drama.id ? hero.session?.drama ?? drama : drama
-        let layout = HeroLayout.panel(videoSize: hero.status.videoSize)
-        return ZStack(alignment: .topLeading) {
-            // 两个播放器（选定的这部、预览那部）的画面都一直挂着，只显示看得见的那个：
-            // 切换时不拆掉 mpv、不重新加载；预览出画面之前先显示它的封面。
-            HeroVideoPanel(drama: drama, videoSize: hero.status.videoSize, showsVideo: hero.status.showsVideo) {
-                ForEach(hero.hosts) { host in
-                    PlayerHostView(controller: host.controller)
-                        .opacity(host.visible ? 1 : 0)
+    private var gridContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 36) {
+                header
+                LazyVGrid(columns: columns, spacing: 48) {
+                    ForEach(feed.dramas) { drama in
+                        posterCard(drama)
+                    }
                 }
+                .padding(.horizontal, 80)
+                .padding(.bottom, 80)
             }
-            // 信息栏与「接下来」放在同一列、底部对齐，中间固定留 40 pt：标题两行时也不会被海报挡住；
-            // 有焦点时整列一起上移 40 pt（信息栏同时变淡），两者始终错开。
-            VStack(alignment: .leading, spacing: Self.infoToRowSpacing) {
-                HeroInfoPanel(
-                    drama: shown,
-                    isPreview: selection.previewID != nil,
-                    status: hero.status,
-                    autoAdvance: autoAdvance,
-                    width: HeroLayout.infoWidth(vertical: layout.vertical),
-                    isFollowing: store.isFollowing(shown),
-                    defaultFocus: focusScope,
-                    onWatch: watchFullScreen,
-                    onRetry: {
-                        stopHero()
-                        startHero()
-                    },
-                    onTogglePause: togglePlayback,
-                    isIdle: isIdle,
-                    onFollow: { store.toggleFollow(shown) },
-                    onEpisodes: { path.append(shown) }
-                )
-                .opacity(rowFocused ? 0.45 : 1)
-                if feed.current != nil {
-                    UpNextRow(
-                        dramas: upNextDramas,
-                        currentID: selection.committedID,
-                        refreshing: feed.refreshing,
-                        onFocus: focusUpNext,
-                        onCommit: commit,
-                        onNearEnd: { feed.loadMoreIfNeeded(nearEnd: true) },
-                        onRefresh: { feed.refreshFresh() }
-                    )
+            .padding(.top, 36)
+        }
+        .onChange(of: focusedID) { id in
+            guard let id, let index = feed.dramas.firstIndex(where: { $0.id == id }) else { return }
+            if feed.dramas.count - index <= 10 {
+                feed.loadMoreIfNeeded(nearEnd: true)
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center) {
+            Text("为你推荐")
+                .font(.system(size: TVTheme.TextSize.title2, weight: .bold))
+                .foregroundColor(TVTheme.textPrimary)
+            Spacer()
+            Button {
+                feed.refreshFresh()
+            } label: {
+                HStack(spacing: 10) {
+                    if feed.refreshing {
+                        ProgressView().scaleEffect(0.8)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    Text(feed.refreshing ? "加载中" : "换一批")
                 }
+                .font(.system(size: TVTheme.TextSize.callout, weight: .semibold))
+                .padding(.horizontal, 28)
+                .padding(.vertical, 14)
+                .foregroundColor(refreshFocused ? TVTheme.ink : TVTheme.textPrimary)
+                .background(Capsule().fill(refreshFocused ? TVTheme.textPrimary : TVTheme.surfaceBright))
             }
-            .padding(.leading, 80)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-            .offset(y: columnOffset)
-            .animation(.easeOut(duration: 0.3), value: rowFocused)
+            .buttonStyle(TVPressButtonStyle())
+            .focused($refreshFocused)
+            .opacity(feed.refreshing ? 0.6 : 1)
+            .scaleEffect(refreshFocused && !reduceMotion ? TVTheme.buttonScale : 1)
+            .animation(reduceMotion ? nil : TVTheme.focusAnimation, value: refreshFocused)
         }
-        .frame(width: HeroVideoPanel<EmptyView>.canvas.width, height: HeroVideoPanel<EmptyView>.canvas.height, alignment: .topLeading)
+        .padding(.horizontal, 80)
     }
 
-    /// 信息栏底部到「接下来」标题之间的固定间距。
-    private static let infoToRowSpacing: CGFloat = 40
-
-    /// 整列的纵向偏移：有「接下来」时海报底部压在屏幕下缘外 70 pt（行内上下各留 20 pt 给焦点放大），
-    /// 有焦点时上移 40 pt；没有「接下来」时信息栏停在底部安全区（60 pt）之上。
-    private var columnOffset: CGFloat {
-        guard !upNextDramas.isEmpty else { return -80 }
-        return rowFocused ? 50 : 90
-    }
-
-    private func failure(_ message: String) -> some View {
-        TVFailureView(message: message) {
-            Task { await loadFeed(force: true) }
+    private func posterCard(_ drama: Drama) -> some View {
+        let isFocused = focusedID == drama.id
+        let isLoading = launcher.loadingDramaID == drama.id
+        return Button {
+            launcher.play(drama, store: store)
+        } label: {
+            VStack(alignment: .leading, spacing: 14) {
+                TVPosterImage(drama: drama)
+                    .overlay {
+                        if isLoading {
+                            ZStack {
+                                Color.black.opacity(0.45)
+                                ProgressView()
+                            }
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: TVTheme.posterRadius, style: .continuous))
+                    .tvFocusEffect(focused: isFocused, scale: TVTheme.focusScale, cornerRadius: TVTheme.posterRadius, stroke: false)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(drama.title)
+                        .font(.system(size: TVTheme.TextSize.callout, weight: .semibold))
+                        .foregroundColor(isFocused ? TVTheme.textPrimary : TVTheme.textSecondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    if let subtitle = subtitle(for: drama) {
+                        Text(subtitle)
+                            .font(.system(size: TVTheme.TextSize.caption2))
+                            .foregroundColor(TVTheme.textTertiary)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.horizontal, 4)
+            }
         }
-        .frame(maxHeight: .infinity)
+        .buttonStyle(TVPressButtonStyle())
+        .focused($focusedID, equals: drama.id)
+        .contextMenu {
+            Button {
+                path.append(drama)
+            } label: {
+                Label("查看详情与选集", systemImage: "list.bullet")
+            }
+            Button {
+                store.toggleFollow(drama)
+            } label: {
+                let following = store.isFollowing(drama)
+                Label(following ? "取消追剧" : "加入追剧", systemImage: following ? "heart.slash" : "heart")
+            }
+        }
+        .zIndex(isFocused ? 1 : 0)
     }
 
-    // MARK: - 状态
-
-    /// 底部推荐行：展示完整推荐列表，选中某部时原地不动、不删掉已选剧集。
-    private var upNextDramas: [Drama] {
-        feed.dramas
+    private func subtitle(for drama: Drama) -> String? {
+        var parts: [String] = []
+        if drama.episodes > 0 { parts.append("共 \(drama.episodes) 集") }
+        if !drama.category.isEmpty { parts.append(drama.category) }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// hero 现在放的剧：在预览就是预览的那部，否则是推荐流当前这部。
-    private var heroDrama: Drama? {
-        feed.dramas.first { $0.id == selection.heroID } ?? feed.current
+    private var loadingView: some View {
+        VStack(spacing: 20) {
+            ProgressView()
+            Text("正在加载推荐…")
+                .font(.system(size: TVTheme.TextSize.callout))
+                .foregroundColor(TVTheme.textSecondary)
+        }
     }
 
     private func loadFeed(force: Bool) async {
         let source = appState.selectedSource
-        // 切回本页时 .task 会再跑一次：同一站源已加载过就不再请求。
         guard force || loadedSource != source || feed.dramas.isEmpty else { return }
-        // 先显示核心存着的推荐（立刻有内容），这次启动第一次加载这个站源（或点了重试）时在后台
-        // 让核心取一份新的，接到 hero 后面（FeedModel.load）。
         await feed.load(source: source, force: force || loadedSource != source)
-        // 开发验证用：启动参数 -GUOAppHeroIndex N 让 hero 从推荐流第 N 部开始（只对这次启动有效）。
-        if loadedSource == nil, let index = Int(UserDefaults.standard.string(forKey: "GUOAppHeroIndex") ?? ""),
-           feed.dramas.indices.contains(index) {
-            feed.select(feed.dramas[index])
-        }
         loadedSource = source
-    }
-
-    /// 自动播放关着、用户还没按过播放：hero 停在封面，不取详情、不起播。
-    private var isIdle: Bool { !heroAutoplay && !userStartedHero }
-
-    /// 播放键 / 「暂停 · 继续 · 播放」按钮：停在封面时开始播放，否则暂停 / 继续。
-    private func togglePlayback() {
-        if isIdle {
-            userStartedHero = true
-            startHero()
-        } else {
-            hero.togglePause()
-        }
-    }
-
-    /// 会话播的剧：选定的那部（预览不换会话）。
-    private var committedDrama: Drama? {
-        feed.dramas.first { $0.id == selection.committedID } ?? feed.current
-    }
-
-    private func startHero() {
-        guard isVisible, fullScreenSession == nil, !isIdle, let drama = committedDrama else { return }
-        // 已经在播（或正在加载）这一部：不重来（例如预览转正、在推荐页上又选中了推荐标签）。
-        guard hero.mainDramaID != drama.id else { return }
-        heroTask?.cancel()
-        heroTask = nil
-        heroTask = Task { await hero.play(drama, store: store) }
-    }
-
-    private func stopHero() {
-        heroTask?.cancel()
-        heroTask = nil
-        hero.stop()
-    }
-
-    private func watchFullScreen() {
-        guard let presentation = hero.fullScreenPresentation else {
-            // 详情还没取回：记下来，会话建好后再转（不默默吞掉这次按键）；停在封面时先开始。
-            pendingFullScreen = true
-            if isIdle {
-                userStartedHero = true
-                startHero()
-            }
-            return
-        }
-        pendingFullScreen = false
-        // 用户主动转全屏看这部：追剧更新的角标消失（自动播放和预览不算）。
-        store.acknowledgeUpdate(dramaID: presentation.drama.id)
-        stopHero()
-        let session = PlaybackSession(
-            drama: presentation.drama,
-            episodes: presentation.episodes,
-            startIndex: presentation.startIndex,
-            startPosition: presentation.startPosition,
-            store: store,
-            controller: PlayerController()
-        )
-        activeFullScreenSession = session
-        fullScreenSession = session
-    }
-
-    private func focusUpNext(_ id: String?) {
-        rowFocused = id != nil
-        feed.setRowFocused(id != nil)
-        upNextFreeze.rowFocusChanged(isFocused: id != nil, currentIDs: feed.upNext.map(\.id))
-        selection.focus(id)
-        dwellTask?.cancel()
-        guard let id else { return }
-        dwellTask = Task {
-            try? await Task.sleep(for: PreviewSelection.dwell)
-            guard !Task.isCancelled else { return }
-            selection.dwellElapsed(for: id)
-        }
-    }
-
-    private func commit(_ drama: Drama) {
-        dwellTask?.cancel()
-        // 按下的正是在预览的那部：预览直接转正（不重新加载）；按下别的：选定的这部马上被换掉，不必再接着播。
-        if drama.id != selection.committedID, !hero.promotePreview(dramaID: drama.id) {
-            hero.abandonPreview()
-        }
-        selection.commit(drama.id)
-        feed.select(drama)
     }
 }
 
@@ -337,39 +202,4 @@ extension Notification.Name {
     static let selectTab = Notification.Name("guoapp.selectTab")
     /// 红果账号登录、切换或退出：通知推荐页强制刷新推荐流。
     static let hongguoAccountChanged = Notification.Name("guoapp.hongguoAccountChanged")
-}
-
-/// 推荐页骨架：左侧信息栏各行 + 右侧竖屏面板，整体扫光（见 Skeleton.swift）。
-private struct FeedSkeleton: View {
-    var body: some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                .fill(TVTheme.surfaceDim)
-                .frame(width: HeroLayout.verticalPanel.width, height: HeroLayout.verticalPanel.height)
-                .offset(x: HeroLayout.verticalPanel.minX, y: HeroLayout.verticalPanel.minY)
-            VStack(alignment: .leading, spacing: 22) {
-                block(width: 420, height: 28)
-                block(width: 860, height: 84)
-                block(width: 620, height: 84)
-                block(width: 900, height: 28)
-                block(width: 700, height: 28)
-                HStack(spacing: 24) {
-                    block(width: 250, height: 72)
-                    block(width: 170, height: 72)
-                    block(width: 160, height: 72)
-                }
-                .padding(.top, 8)
-            }
-            .padding(.leading, 80)
-            .padding(.top, 250)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .shimmering()
-    }
-
-    private func block(width: CGFloat, height: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(TVTheme.surface)
-            .frame(width: width, height: height)
-    }
 }

@@ -86,7 +86,7 @@ final class FeedModel: ObservableObject {
             await previousRefresh?.value
             await previousPage?.value
             guard !Task.isCancelled else { return }
-            await refresh(force: force, bypassFreeze: manual)
+            await refresh(force: force, bypassFreeze: manual, replaceAll: manual)
             guard !Task.isCancelled else { return }
             refreshTask = nil
             refreshing = false
@@ -103,7 +103,7 @@ final class FeedModel: ObservableObject {
         hasMore = true
     }
 
-    private func refresh(force: Bool, bypassFreeze: Bool = false) async {
+    private func refresh(force: Bool, bypassFreeze: Bool = false, replaceAll: Bool = false) async {
         let source = source
         do {
             let batch = try await FeedLoader.dramas(source: source, target: Self.targetCount, force: force)
@@ -111,7 +111,7 @@ final class FeedModel: ObservableObject {
             if rowFocused, !bypassFreeze, !dramas.isEmpty {
                 deferred = batch
             } else {
-                applyFresh(batch)
+                applyFresh(batch, replaceAll: replaceAll)
             }
         } catch {
             guard !Task.isCancelled, !(error is CancellationError), source == self.source else { return }
@@ -127,8 +127,8 @@ final class FeedModel: ObservableObject {
         loadMoreIfNeeded()
     }
 
-    private func applyFresh(_ batch: FeedBatch, keepVisibleDramas: Bool = false) {
-        if dramas.isEmpty {
+    private func applyFresh(_ batch: FeedBatch, keepVisibleDramas: Bool = false, replaceAll: Bool = false) {
+        if dramas.isEmpty || replaceAll {
             apply(batch.dramas)
         } else if keepVisibleDramas {
             dramas = FeedPaging.merge(existing: dramas, incoming: batch.dramas, id: \.id)
