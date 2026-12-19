@@ -49,7 +49,10 @@ private func mpvWakeup(_ rawContext: UnsafeMutableRawPointer?) {
 /// （mpv 自带的 decryption-key 选项是另一条路，在此构建下不生效，见起播处注释。）
 @MainActor
 final class PlayerController: NSObject, ObservableObject {
-    @Published var progress = PlaybackProgress(position: 0, duration: 0)
+    let progressModel = PlaybackProgressModel()
+    var progress: PlaybackProgress { progressModel.progress }
+    /// 是否正在起播缓冲（duration <= 0）：仅在出画/重置时切换，不每秒触发重绘。
+    @Published private(set) var isBuffering = true
     @Published var endedToken = 0
     @Published var failedToken = 0
     /// 临时诊断面板内容：播放状态、音视频编码、硬解、解密、播放地址。
@@ -57,8 +60,8 @@ final class PlayerController: NSObject, ObservableObject {
     var showsDiagnostics = false
     /// 是否已暂停（播放控件显示暂停 / 播放图标、暂停时不自动隐藏控件）。
     @Published private(set) var isPaused = false
-    /// 起播加载期间的当前下载网速（字节/秒，出画后归零）。
-    @Published private(set) var cacheSpeedBytesPerSec: Int64 = 0
+    /// 进度更新回调（供 PlaybackSession 落盘与预取，不经过 SwiftUI 视图树）。
+    var onProgress: ((PlaybackProgress) -> Void)?
     /// 视频画面的像素尺寸（video-params/w、h）；推荐页 hero 按它选竖屏 / 横屏版式。
     /// 只在变化时发布，起播与停止时清空。
     @Published private(set) var videoSize: CGSize?
@@ -214,7 +217,8 @@ final class PlayerController: NSObject, ObservableObject {
             command(["stop"])
         }
         pendingPlay = nil
-        progress = PlaybackProgress(position: 0, duration: 0)
+        updateProgress(PlaybackProgress(position: 0, duration: 0), notify: false)
+        progressModel.cacheSpeedBytesPerSec = 0
         isPaused = false
         videoSize = nil
         danmaku.reset()
@@ -226,7 +230,8 @@ final class PlayerController: NSObject, ObservableObject {
     func halt() {
         destroyMpv()
         pendingPlay = nil
-        progress = PlaybackProgress(position: 0, duration: 0)
+        updateProgress(PlaybackProgress(position: 0, duration: 0), notify: false)
+        progressModel.cacheSpeedBytesPerSec = 0
         isPaused = false
         videoSize = nil
         danmaku.reset()
@@ -243,8 +248,12 @@ final class PlayerController: NSObject, ObservableObject {
     }
 
     func seek(by seconds: Double) {
-        if progress.duration > 0 {
-            progress.position = min(max(progress.position + seconds, 0), progress.duration)
+        if progressModel.progress.duration > 0 {
+            let next = PlaybackProgress(
+                position: min(max(progressModel.progress.position + seconds, 0), progressModel.progress.duration),
+                duration: progressModel.progress.duration
+            )
+            updateProgress(next, notify: false)
         }
         command(["seek", "\(seconds)", "relative"])
     }
@@ -301,17 +310,24 @@ final class PlayerController: NSObject, ObservableObject {
         applyEnhancement(handle, enabled: enhancement, runtime: true)
     }
 
-    /// 画质增强：FSRCNNX 神经超分着色器（与 guoapp2 同一文件）。特征图含负值，
-    /// fbo-format 须 rgba16f，否则 RGBA8 截断会发亮偏色（与 guoapp2 一致）。
+    /// 画质增强：FSRCNNX 神经超分着色器（与 guoapp2 同一文件）。未开启时使用轻量 bilinear 缩放并关闭抖动降 GPU 功耗。
     private func applyEnhancement(_ handle: OpaquePointer, enabled: Bool, runtime: Bool) {
         let path = enabled ? (Bundle.main.path(forResource: "FSRCNNX_x2_8-0-4-1", ofType: "glsl") ?? "") : ""
-        let fbo = enabled && !path.isEmpty ? "rgba16f" : "auto"
-        if runtime {
-            _ = mpv_set_property_string(handle, "glsl-shaders", path)
-            _ = mpv_set_property_string(handle, "fbo-format", fbo)
-        } else {
-            _ = mpv_set_option_string(handle, "glsl-shaders", path)
-            _ = mpv_set_option_string(handle, "fbo-format", fbo)
+        let useShader = enabled && !path.isEmpty
+        let options: [(String, String)] = [
+            ("glsl-shaders", path),
+            ("fbo-format", useShader ? "rgba16f" : "auto"),
+            ("scale", useShader ? "spline36" : "bilinear"),
+            ("dscale", useShader ? "mitchell" : "bilinear"),
+            ("cscale", useShader ? "bilinear" : "bilinear"),
+            ("dither-depth", useShader ? "auto" : "no")
+        ]
+        for (name, value) in options {
+            if runtime {
+                _ = mpv_set_property_string(handle, name, value)
+            } else {
+                _ = mpv_set_option_string(handle, name, value)
+            }
         }
     }
 
@@ -330,7 +346,8 @@ final class PlayerController: NSObject, ObservableObject {
         currentURL = url
         hasDecryptionKey = !plan.decryptionKey.isEmpty
         lastError = ""
-        progress = PlaybackProgress(position: 0, duration: 0)
+        updateProgress(PlaybackProgress(position: 0, duration: 0), notify: false)
+        progressModel.cacheSpeedBytesPerSec = 0
         videoSize = nil
         debugInfo = "正在加载…"
 
@@ -476,15 +493,16 @@ final class PlayerController: NSObject, ObservableObject {
 
     private func tick() {
         guard mpv != nil else { return }
-        refreshProgress()
         let paused = getFlag("pause")
         if paused != isPaused { isPaused = paused }
+        if paused && progress.duration > 0 && !showsDiagnostics { return }
+        refreshProgress()
         danmaku.tick(
             positionMs: Int(progress.position * 1000),
             durationMs: Int(max(0, progress.duration) * 1000)
         )
         let speed: Int64 = progress.duration <= 0 ? max(0, getInt64("cache-speed")) : 0
-        if speed != cacheSpeedBytesPerSec { cacheSpeedBytesPerSec = speed }
+        if speed != progressModel.cacheSpeedBytesPerSec { progressModel.cacheSpeedBytesPerSec = speed }
         if showsDiagnostics { updateDebugInfo(paused: paused) }
     }
 
@@ -496,7 +514,15 @@ final class PlayerController: NSObject, ObservableObject {
             position: position.isFinite ? position : 0,
             duration: duration.isFinite ? duration : 0
         )
-        if snapshot != progress { progress = snapshot }
+        updateProgress(snapshot, notify: true)
+    }
+
+    private func updateProgress(_ snapshot: PlaybackProgress, notify: Bool) {
+        let buffering = snapshot.duration <= 0
+        if buffering != isBuffering { isBuffering = buffering }
+        guard snapshot != progressModel.progress else { return }
+        progressModel.progress = snapshot
+        if notify { onProgress?(snapshot) }
     }
 
     /// 每秒刷新诊断面板：状态、编码、硬解、解密、播放地址。

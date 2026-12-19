@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 // MARK: - 应用状态
 
@@ -85,6 +86,9 @@ final class Store: ObservableObject {
     var accountSyncTask: Task<Void, Never>?
 
     private let file: URL
+    private let persistQueue = DispatchQueue(label: "com.duanju.guoapp.tv.store-persist", qos: .utility)
+    private var persistWorkItem: DispatchWorkItem?
+    private var lifecycleObservers: [NSObjectProtocol] = []
 
     init() {
         // 与核心目录同理：tvOS 真机上 Application Support 只读，
@@ -95,6 +99,20 @@ final class Store: ObservableObject {
         file = directory.appendingPathComponent("tv-state.json")
         hongguoAccount = AccountKeychain.load()
         load()
+        installLifecycleObservers()
+    }
+
+    private func installLifecycleObservers() {
+        let center = NotificationCenter.default
+        let names: [Notification.Name] = [
+            UIApplication.willResignActiveNotification,
+            UIApplication.willTerminateNotification
+        ]
+        for name in names {
+            lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.flushPersist() }
+            })
+        }
     }
 
     private func load() {
@@ -105,9 +123,34 @@ final class Store: ObservableObject {
     }
 
     private func persist() {
+        persistWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in self?.writeSnapshot(sync: false) }
+        }
+        persistWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: item)
+    }
+
+    private func flushPersist() {
+        guard persistWorkItem != nil else { return }
+        persistWorkItem?.cancel()
+        persistWorkItem = nil
+        writeSnapshot(sync: true)
+    }
+
+    private func writeSnapshot(sync: Bool) {
+        persistWorkItem = nil
         let state = PersistedState(follows: follows, progress: progress)
-        guard let data = try? JSONEncoder().encode(state) else { return }
-        try? data.write(to: file, options: .atomic)
+        let target = file
+        let work = {
+            guard let data = try? JSONEncoder().encode(state) else { return }
+            try? data.write(to: target, options: .atomic)
+        }
+        if sync {
+            persistQueue.sync(execute: work)
+        } else {
+            persistQueue.async(execute: work)
+        }
     }
 
     // MARK: - 追剧更新

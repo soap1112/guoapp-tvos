@@ -192,7 +192,7 @@ struct TVPosterCard: View {
     }
 
     private var poster: some View {
-        TVPosterImage(drama: drama)
+        TVPosterImage(drama: drama, maxPointSize: 340)
             .clipShape(RoundedRectangle(cornerRadius: TVTheme.posterRadius, style: .continuous))
             .overlay(alignment: .topLeading) { rankBadge }
             .overlay(alignment: .topTrailing) { cornerBadge }

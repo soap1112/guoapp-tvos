@@ -13,7 +13,7 @@ struct FeedHeroView: View {
     @State private var path = NavigationPath()
     @State private var speechOwner = UUID()
     @State private var loadedSource: String?
-    @FocusState private var focusedID: String?
+    private let focusTracker = FeedFocusTracker()
 
     private let columns = Array(repeating: GridItem(.flexible(), spacing: 44), count: 5)
 
@@ -79,7 +79,9 @@ struct FeedHeroView: View {
                         .id("feed-top")
                     LazyVGrid(columns: columns, spacing: 48) {
                         ForEach(feed.dramas) { drama in
-                            posterCard(drama)
+                            FeedPosterCard(drama: drama, isLoading: launcher.loadingDramaID == drama.id, store: store, onFocusChange: { isFocused in
+                                handleCardFocus(drama: drama, isFocused: isFocused)
+                            }, onPlay: { stopSpeaking(); launcher.play(drama, store: store) }, onDetails: { path.append(drama) })
                         }
                     }
                     .padding(.horizontal, 80)
@@ -97,60 +99,6 @@ struct FeedHeroView: View {
                     .padding(.bottom, 80)
                 }
                 .padding(.top, 36)
-            }
-        }
-        .onChange(of: focusedID) { id in
-            feed.setRowFocused(id != nil)
-            guard let id, let index = feed.indexByID[id] else {
-                stopSpeaking()
-                return
-            }
-            scheduleSpeak(feed.dramas[index].title)
-            if feed.dramas.count - index <= 10 {
-                feed.loadMoreIfNeeded(nearEnd: true)
-            }
-        }
-    }
-
-    private func posterCard(_ drama: Drama) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            posterButton(drama)
-            FeedPosterMetadata(drama: drama, isFocused: focusedID == drama.id)
-        }
-        .zIndex(focusedID == drama.id ? 1 : 0)
-    }
-
-    private func posterButton(_ drama: Drama) -> some View {
-        let isLoading = launcher.loadingDramaID == drama.id
-        return Button {
-            stopSpeaking()
-            launcher.play(drama, store: store)
-        } label: {
-            TVPosterImage(drama: drama)
-                .overlay {
-                    if isLoading {
-                        ZStack {
-                            Color.black.opacity(0.45)
-                            ProgressView()
-                        }
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: TVTheme.posterRadius, style: .continuous))
-        }
-        .buttonStyle(.card)
-        .focused($focusedID, equals: drama.id)
-        .accessibilityLabel(drama.title)
-        .contextMenu {
-            Button {
-                path.append(drama)
-            } label: {
-                Label("查看详情与选集", systemImage: "list.bullet")
-            }
-            Button {
-                store.toggleFollow(drama)
-            } label: {
-                let following = store.isFollowing(drama)
-                Label(following ? "取消追剧" : "加入追剧", systemImage: following ? "heart.slash" : "heart")
             }
         }
     }
@@ -177,6 +125,59 @@ struct FeedHeroView: View {
 
     private func stopSpeaking() {
         TitleSpeaker.shared.stop(owner: speechOwner)
+    }
+    private func handleCardFocus(drama: Drama, isFocused: Bool) {
+        if isFocused {
+            focusTracker.currentID = drama.id
+            feed.setRowFocused(true)
+            scheduleSpeak(drama.title)
+            if let index = feed.indexByID[drama.id], feed.dramas.count - index <= 10 {
+                feed.loadMoreIfNeeded(nearEnd: true)
+            }
+        } else if focusTracker.currentID == drama.id {
+            focusTracker.currentID = nil
+            feed.setRowFocused(false)
+            stopSpeaking()
+        }
+    }
+}
+
+private final class FeedFocusTracker {
+    var currentID: String?
+}
+
+private struct FeedPosterCard: View {
+    let drama: Drama
+    let isLoading: Bool
+    let store: Store
+    let onFocusChange: (Bool) -> Void
+    let onPlay: () -> Void
+    let onDetails: () -> Void
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Button(action: onPlay) {
+                TVPosterImage(drama: drama, maxPointSize: 340)
+                    .overlay {
+                        if isLoading { ZStack { Color.black.opacity(0.45); ProgressView() } }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: TVTheme.posterRadius, style: .continuous))
+            }
+            .buttonStyle(.card)
+            .focused($isFocused)
+            .accessibilityLabel(drama.title)
+            .contextMenu {
+                Button(action: onDetails) { Label("查看详情与选集", systemImage: "list.bullet") }
+                Button { store.toggleFollow(drama) } label: {
+                    let following = store.isFollowing(drama)
+                    Label(following ? "取消追剧" : "加入追剧", systemImage: following ? "heart.slash" : "heart")
+                }
+            }
+            FeedPosterMetadata(drama: drama, isFocused: isFocused)
+        }
+        .zIndex(isFocused ? 1 : 0)
+        .onChange(of: isFocused) { onFocusChange($0) }
     }
 }
 

@@ -268,23 +268,16 @@ private struct PlayerScreen: View {
                     }
                     // 遥控器点按（Select）切暂停，并显示控件。
                     .onTapGesture { togglePause() }
-                if controller.progress.duration <= 0 && session.error == nil {
-                    VStack(spacing: 16) {
-                        ProgressView()
-                        if let speedText = Self.formatSpeed(controller.cacheSpeedBytesPerSec) {
-                            Text(speedText)
-                                .font(.system(size: TVTheme.TextSize.caption, weight: .medium).monospacedDigit())
-                                .foregroundColor(TVTheme.textSecondary)
-                        }
-                    }
-                    .allowsHitTesting(false)
-                    .transition(.opacity)
+                if controller.isBuffering && session.error == nil {
+                    PlayerBufferingOverlay(progressModel: controller.progressModel)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
                 }
                 if controls.visible && session.error == nil {
                     PlayerControlsOverlay(
                         title: drama.title,
                         subtitle: episodeSubtitle,
-                        progress: controller.progress,
+                        progressModel: controller.progressModel,
                         seekHint: seekHint,
                         isPaused: controller.isPaused,
                         speed: playbackSpeed,
@@ -347,7 +340,7 @@ private struct PlayerScreen: View {
         .background(Color.black.ignoresSafeArea())
         .animation(reduceMotion ? nil : TVTheme.feedbackAnimation, value: controls.visible)
         .animation(reduceMotion ? nil : TVTheme.feedbackAnimation, value: session.plan == nil)
-        .animation(reduceMotion ? nil : TVTheme.feedbackAnimation, value: controller.progress.duration <= 0)
+        .animation(reduceMotion ? nil : TVTheme.feedbackAnimation, value: controller.isBuffering)
         .onPlayPauseCommand { togglePause() }
         .onExitCommand {
             // Menu：先收起控件，再按一次才退出播放。
@@ -404,9 +397,6 @@ private struct PlayerScreen: View {
         .onChange(of: controller.failedToken) { token in
             guard token > 0 else { return }
             Task { await session.handleFailed() }
-        }
-        .onChange(of: controller.progress) { value in
-            session.handleProgress(position: value.position, duration: value.duration)
         }
         .onDisappear {
             if stopsOnDisappear { session.stop() }
@@ -473,6 +463,21 @@ private struct PlayerScreen: View {
         }
         let fraction = saved.position / saved.duration
         return fraction > 0.005 ? min(fraction, 1) : nil
+    }
+}
+
+private struct PlayerBufferingOverlay: View {
+    @ObservedObject var progressModel: PlaybackProgressModel
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+            if let speedText = Self.formatSpeed(progressModel.cacheSpeedBytesPerSec) {
+                Text(speedText)
+                    .font(.system(size: TVTheme.TextSize.caption, weight: .medium).monospacedDigit())
+                    .foregroundColor(TVTheme.textSecondary)
+            }
+        }
     }
 
     private static func formatSpeed(_ bytesPerSec: Int64) -> String? {

@@ -48,12 +48,19 @@ final class PlayerControlsState: ObservableObject {
     }
 }
 
+/// 高频进度与缓冲网速：拆出独立 ObservableObject，避免每秒更新触发整棵 PlayerView 重绘。
+@MainActor
+final class PlaybackProgressModel: ObservableObject {
+    @Published var progress = PlaybackProgress(position: 0, duration: 0)
+    @Published var cacheSpeedBytesPerSec: Int64 = 0
+}
+
 // MARK: - 控件浮层
 
 struct PlayerControlsOverlay: View {
     let title: String
     let subtitle: String
-    let progress: PlaybackProgress
+    @ObservedObject var progressModel: PlaybackProgressModel
     let seekHint: String?
     let isPaused: Bool
     let speed: Double
@@ -66,6 +73,8 @@ struct PlayerControlsOverlay: View {
     let onOpen: (PlayerSheet) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var progress: PlaybackProgress { progressModel.progress }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {

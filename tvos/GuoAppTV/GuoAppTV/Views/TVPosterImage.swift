@@ -51,6 +51,7 @@ struct TVPosterImage: View {
             let image = await PosterCache.shared.image(for: drama, maxPixelSize: pixelSize)
             if !Task.isCancelled, let image { loaded = (key, image) }
         }
+        .onDisappear { loaded = nil }
     }
 
     private var imageKey: String { "\(drama.id)\0\(drama.cover)\0\(pixelSize)" }

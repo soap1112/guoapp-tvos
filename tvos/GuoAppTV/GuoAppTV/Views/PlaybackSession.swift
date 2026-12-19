@@ -57,6 +57,9 @@ final class PlaybackSession: ObservableObject, Identifiable {
         self.controller = controller
         self.currentIndex = startIndex
         self.startPosition = startPosition
+        controller.onProgress = { [weak self] value in
+            self?.handleProgress(position: value.position, duration: value.duration)
+        }
     }
 
     // MARK: - 偏好（与设置页的 @AppStorage 同键同默认值，调用时读取）
