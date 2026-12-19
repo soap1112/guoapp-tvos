@@ -4,6 +4,7 @@
 
 ## 未发布
 
+- 推荐页优化：单批最多推荐 50 部短剧（达到上限后停止自动续载），并在海报网格底部新增「换一批」按钮，点击后刷新推荐并平滑滚回顶部。
 - Go 核心改走 git submodule：删 vendored 快照 `native/`，上游仓库以 submodule
   形式放在 `upstream/`，核心在 `upstream/native/`，转换时指针指向 commit `283cd16`
   （`feat: 红果分集带出横竖屏标记`，相对旧快照 `d7e69fb` 仅新增 `Chapter.vertical`
