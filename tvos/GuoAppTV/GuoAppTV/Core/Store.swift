@@ -110,7 +110,7 @@ final class Store: ObservableObject {
         ]
         for name in names {
             lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                Task { @MainActor [weak self] in self?.flushPersist() }
+                MainActor.assumeIsolated { self?.flushPersist() }
             })
         }
     }
@@ -125,14 +125,17 @@ final class Store: ObservableObject {
     private func persist() {
         persistWorkItem?.cancel()
         let item = DispatchWorkItem { [weak self] in
-            Task { @MainActor [weak self] in self?.writeSnapshot(sync: false) }
+            MainActor.assumeIsolated { self?.writeSnapshot(sync: false) }
         }
         persistWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: item)
     }
 
     private func flushPersist() {
-        guard persistWorkItem != nil else { return }
+        guard persistWorkItem != nil else {
+            persistQueue.sync {}
+            return
+        }
         persistWorkItem?.cancel()
         persistWorkItem = nil
         writeSnapshot(sync: true)
