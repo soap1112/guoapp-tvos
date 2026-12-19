@@ -63,6 +63,12 @@ struct FeedPagingTests {
         #expect(last.hasMore == false)
         #expect(last.poolHasMore == false)
     }
+
+    @Test func capLimitsRecommendationsToFifty() {
+        #expect(FeedPaging.maxRecommendations == 50)
+        #expect(FeedPaging.cap(Array(1...65)).count == 50)
+        #expect(FeedPaging.cap(Array(1...20)).count == 20)
+    }
 }
 
 /// 「大家都在看」的显示状态：取回 0 部也是一种状态（给提示和重试），不能留白。

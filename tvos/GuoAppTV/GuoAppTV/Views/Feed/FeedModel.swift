@@ -13,6 +13,8 @@ final class FeedModel: ObservableObject {
 
     /// 首次加载至少凑够 hero 一部 + 接下来 10 部（加载规则见 FeedLoader）。
     static let targetCount = 11
+    /// 推荐页单批上限（50 部），达到后停止自动续载。
+    static let maxCount = FeedPaging.maxRecommendations
 
     @Published private(set) var dramas: [Drama] = [] {
         didSet {
@@ -140,11 +142,11 @@ final class FeedModel: ObservableObject {
         if dramas.isEmpty || replaceAll {
             apply(batch.dramas)
         } else if keepVisibleDramas {
-            dramas = FeedPaging.merge(existing: dramas, incoming: batch.dramas, id: \.id)
+            dramas = FeedPaging.cap(FeedPaging.merge(existing: dramas, incoming: batch.dramas, id: \.id), limit: Self.maxCount)
         } else {
             splice(batch.dramas)
         }
-        hasMore = batch.hasMore
+        hasMore = dramas.count < Self.maxCount && batch.hasMore
         if let batchPool = batch.pool { pool = batchPool }
         emptyBatches = 0
         nextCatalogPage = 2
@@ -153,7 +155,10 @@ final class FeedModel: ObservableObject {
 
     /// 新推荐接到 hero 后面（hero 和它之前的不动）。
     private func splice(_ fresh: [Drama]) {
-        dramas = FeedSplice.splice(existing: dramas, currentIndex: currentIndex, fresh: fresh, id: \.id)
+        dramas = FeedPaging.cap(
+            FeedSplice.splice(existing: dramas, currentIndex: currentIndex, fresh: fresh, id: \.id),
+            limit: Self.maxCount
+        )
         state = dramas.isEmpty ? .empty : .loaded
     }
 
@@ -191,6 +196,10 @@ final class FeedModel: ObservableObject {
             deferred = nil
             applyFresh(batch, keepVisibleDramas: true)
         }
+        guard dramas.count < Self.maxCount else {
+            hasMore = false
+            return
+        }
         guard hasMore, deferred == nil else { return }
         guard nearEnd || FeedPaging.shouldLoadMore(
             currentIndex: currentIndex, count: dramas.count, hasMore: hasMore, loading: false
@@ -222,15 +231,19 @@ final class FeedModel: ObservableObject {
     }
 
     private func appendPage(_ batch: FeedBatch) {
-        let merged = FeedPaging.merge(existing: dramas, incoming: batch.dramas, id: \.id)
+        let merged = FeedPaging.cap(
+            FeedPaging.merge(existing: dramas, incoming: batch.dramas, id: \.id),
+            limit: Self.maxCount
+        )
+        let reachedLimit = merged.count >= Self.maxCount
         if let nextPool = batch.pool {
             pool = nextPool
-            hasMore = nextPool.hasMore
+            hasMore = !reachedLimit && nextPool.hasMore
         } else {
             let progress = FeedPaging.afterBatch(
                 hasMore: batch.hasMore, grew: merged.count > dramas.count, emptyBatches: emptyBatches
             )
-            hasMore = progress.hasMore
+            hasMore = !reachedLimit && progress.hasMore
             emptyBatches = progress.emptyBatches
             nextCatalogPage += 1
         }
@@ -243,9 +256,10 @@ final class FeedModel: ObservableObject {
 
     /// 换上新剧单（FeedLoader 已去重）；重新加载时若正在播的那部还在，hero 不跳。
     private func apply(_ unique: [Drama]) {
+        let capped = FeedPaging.cap(unique, limit: Self.maxCount)
         let currentID = current?.id
-        dramas = unique
-        currentIndex = currentID.flatMap { id in unique.firstIndex { $0.id == id } } ?? 0
-        state = unique.isEmpty ? .empty : .loaded
+        dramas = capped
+        currentIndex = currentID.flatMap { id in capped.firstIndex { $0.id == id } } ?? 0
+        state = capped.isEmpty ? .empty : .loaded
     }
 }

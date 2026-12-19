@@ -12,8 +12,15 @@ enum FeedPaging {
         return remaining < UpNext.defaultLimit
     }
 
+    /// 推荐页单批最多展示的剧集数（达到后停止自动续载，由用户点「换一批」刷新）。
+    static let maxRecommendations = 50
+
     /// 连续这么多批都没有新剧才认为暂时取完（实测核心的 more 偶尔会空一批，但后面还有）。
     static let maxEmptyBatches = 3
+
+    static func cap<Item>(_ items: [Item], limit: Int = maxRecommendations) -> [Item] {
+        items.count > limit ? Array(items.prefix(limit)) : items
+    }
 
     struct Progress: Equatable, Sendable {
         let hasMore: Bool

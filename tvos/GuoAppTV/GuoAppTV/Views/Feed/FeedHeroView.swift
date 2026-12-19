@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 推荐页（YouTube 风格海报墙）：整屏展示推荐短剧网格，零自动预览，
 /// 选中任意一部直接全屏播放（按观看记录续播），长按可查看详情或追剧；
-/// 顶部提供「换一批」，往下滚动自动多池无限续载。
+/// 单批最多推荐 50 部，顶部与底部均提供「换一批」。
 struct FeedHeroView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var store: Store
@@ -72,18 +72,32 @@ struct FeedHeroView: View {
     }
 
     private var gridContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 36) {
-                FeedHeader(refreshing: feed.refreshing, refresh: feed.refreshFresh)
-                LazyVGrid(columns: columns, spacing: 48) {
-                    ForEach(feed.dramas) { drama in
-                        posterCard(drama)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 36) {
+                    FeedHeader(refreshing: feed.refreshing, refresh: feed.refreshFresh)
+                        .id("feed-top")
+                    LazyVGrid(columns: columns, spacing: 48) {
+                        ForEach(feed.dramas) { drama in
+                            posterCard(drama)
+                        }
                     }
+                    .padding(.horizontal, 80)
+                    HStack {
+                        Spacer()
+                        FeedRefreshButton(refreshing: feed.refreshing) {
+                            feed.refreshFresh()
+                            withAnimation {
+                                proxy.scrollTo("feed-top", anchor: .top)
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(.top, 12)
+                    .padding(.bottom, 80)
                 }
-                .padding(.horizontal, 80)
-                .padding(.bottom, 80)
+                .padding(.top, 36)
             }
-            .padding(.top, 36)
         }
         .onChange(of: focusedID) { id in
             feed.setRowFocused(id != nil)
@@ -169,8 +183,6 @@ struct FeedHeroView: View {
 private struct FeedHeader: View {
     let refreshing: Bool
     let refresh: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @FocusState private var refreshFocused: Bool
 
     var body: some View {
         HStack(alignment: .center) {
@@ -178,30 +190,41 @@ private struct FeedHeader: View {
                 .font(.system(size: TVTheme.TextSize.title2, weight: .bold))
                 .foregroundColor(TVTheme.textPrimary)
             Spacer()
-            Button {
-                refresh()
-            } label: {
-                HStack(spacing: 10) {
-                    if refreshing {
-                        ProgressView().scaleEffect(0.8)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    Text(refreshing ? "加载中" : "换一批")
-                }
-                .font(.system(size: TVTheme.TextSize.callout, weight: .semibold))
-                .padding(.horizontal, 28)
-                .padding(.vertical, 14)
-                .foregroundColor(refreshFocused ? TVTheme.ink : TVTheme.textPrimary)
-                .background(Capsule().fill(refreshFocused ? TVTheme.textPrimary : TVTheme.surfaceBright))
-            }
-            .buttonStyle(TVPressButtonStyle())
-            .focused($refreshFocused)
-            .opacity(refreshing ? 0.6 : 1)
-            .scaleEffect(refreshFocused && !reduceMotion ? TVTheme.buttonScale : 1)
-            .animation(reduceMotion ? nil : TVTheme.focusAnimation, value: refreshFocused)
+            FeedRefreshButton(refreshing: refreshing, refresh: refresh)
         }
         .padding(.horizontal, 80)
+    }
+}
+
+private struct FeedRefreshButton: View {
+    let refreshing: Bool
+    let refresh: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var refreshFocused: Bool
+
+    var body: some View {
+        Button {
+            refresh()
+        } label: {
+            HStack(spacing: 10) {
+                if refreshing {
+                    ProgressView().scaleEffect(0.8)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                }
+                Text(refreshing ? "加载中" : "换一批")
+            }
+            .font(.system(size: TVTheme.TextSize.callout, weight: .semibold))
+            .padding(.horizontal, 28)
+            .padding(.vertical, 14)
+            .foregroundColor(refreshFocused ? TVTheme.ink : TVTheme.textPrimary)
+            .background(Capsule().fill(refreshFocused ? TVTheme.textPrimary : TVTheme.surfaceBright))
+        }
+        .buttonStyle(TVPressButtonStyle())
+        .focused($refreshFocused)
+        .opacity(refreshing ? 0.6 : 1)
+        .scaleEffect(refreshFocused && !reduceMotion ? TVTheme.buttonScale : 1)
+        .animation(reduceMotion ? nil : TVTheme.focusAnimation, value: refreshFocused)
     }
 }
 
