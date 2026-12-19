@@ -9,7 +9,7 @@ struct SearchView: View {
     @EnvironmentObject private var store: Store
     @StateObject private var model = SearchModel()
     @StateObject private var launcher = PlaybackLauncher()
-    @State private var path: [Drama] = []
+    @State private var path = NavigationPath()
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -31,11 +31,11 @@ struct SearchView: View {
             .playbackLauncher(launcher)
         }
         .onAppear {
-            model.source = appState.selectedSource
+            model.changeSource(to: appState.selectedSource)
             model.loadPopular()
         }
         .onChange(of: appState.selectedSource) { source in
-            model.source = source
+            model.changeSource(to: source)
             model.loadPopular()
         }
     }

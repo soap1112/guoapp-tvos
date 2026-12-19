@@ -91,6 +91,7 @@ final class DanmakuEngine {
     private var scheduler = DanmakuScheduler(isEnabled: true)
     private var page: DanmakuPage?
     private var fetching = false
+    private var fetchGeneration = 0
 
     func attach(_ overlay: DanmakuOverlayView) {
         self.overlay = overlay
@@ -101,6 +102,7 @@ final class DanmakuEngine {
         scheduler = DanmakuScheduler(isEnabled: enabled)
         page = nil
         fetching = false
+        fetchGeneration += 1
     }
 
     /// 播放中开关（全屏播放控件的「弹幕」按钮）：关掉时清掉屏上正在飘的，再打开从当前位置接着发。
@@ -113,6 +115,8 @@ final class DanmakuEngine {
         plan = nil
         page = nil
         scheduler.reset()
+        fetching = false
+        fetchGeneration += 1
     }
 
     func tick(positionMs: Int, durationMs: Int) {
@@ -133,11 +137,12 @@ final class DanmakuEngine {
     private func fetchPage(from positionMs: Int, end endMs: Int, plan: PlaybackPlan) {
         guard !fetching else { return }
         fetching = true
+        let generation = fetchGeneration
         Task {
-            defer { fetching = false }
+            defer { if generation == fetchGeneration { fetching = false } }
             if let result = try? await CoreClient.shared.danmaku(
                 plan: plan, startMs: positionMs, durationMs: endMs
-            ), self.plan?.session == plan.session {
+            ), generation == fetchGeneration {
                 page = result
             }
         }

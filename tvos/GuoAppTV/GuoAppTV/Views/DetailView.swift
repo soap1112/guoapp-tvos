@@ -22,6 +22,7 @@ struct DetailView: View {
     @State private var supplement: Drama?
 
     private var displayDrama: Drama { detail?.drama ?? drama }
+    private var playbackDrama: Drama { displayDrama.id.isEmpty ? drama : displayDrama }
 
     private static let seriesAnchor = "series"
     private static let scrollsToSeries = UserDefaults.standard.bool(forKey: "GUOAppScrollToSeries")
@@ -214,7 +215,7 @@ struct DetailView: View {
                 progress: episodeProgress,
                 trailing: "共 \(detail.episodes.count) 集"
             ) { index in
-                launcher.present(drama: displayDrama, episodes: detail.episodes, startIndex: index, startPosition: 0)
+                launcher.present(drama: playbackDrama, episodes: detail.episodes, startIndex: index, startPosition: 0)
             }
             // 取下一部详情时（观看下一部）暂不响应分集点按，避免同时弹两个播放页。
             .disabled(launcher.loadingDramaID != nil)
@@ -282,10 +283,10 @@ struct DetailView: View {
             if let next = nextPart { launcher.play(next, store: store) }
         case .restart:
             // 看完了且没有下一部：从第 1 集开头重新看。
-            launcher.present(drama: displayDrama, episodes: episodes, startIndex: 0, startPosition: 0)
+            launcher.present(drama: playbackDrama, episodes: episodes, startIndex: 0, startPosition: 0)
         case .start, .resume:
             guard let target = resumeTarget else { return }
-            launcher.present(drama: displayDrama, episodes: episodes, startIndex: target.index, startPosition: target.position)
+            launcher.present(drama: playbackDrama, episodes: episodes, startIndex: target.index, startPosition: target.position)
         }
     }
 

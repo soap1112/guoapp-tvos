@@ -73,7 +73,7 @@ struct MyListView: View {
     @EnvironmentObject private var store: Store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @StateObject private var launcher = PlaybackLauncher()
-    @State private var path: [Drama] = []
+    @State private var path = NavigationPath()
     @State private var openedFollowHook = false
     @State private var selectedFilter: EpisodeFilter = .ep2
     @State private var allHistory: [CollapsedSeriesItem<WatchProgress>] = []

@@ -17,11 +17,18 @@ private struct MpvHandle: @unchecked Sendable {
     let raw: OpaquePointer
 }
 
-/// wakeup 回调的上下文：只在创建时写入、此后只读，随句柄一起释放。
+/// wakeup 回调的上下文：弱持有控制器，随句柄一起释放。
 /// 回调在任意线程触发，只能通过它拿到控制器与句柄，不能碰 @MainActor 状态。
-private struct MpvWakeupContext: Sendable {
-    let controller: Unmanaged<PlayerController>
+private final class MpvWakeupContext: @unchecked Sendable {
+    weak var controller: PlayerController?
     let handle: MpvHandle
+    let eventQueue: DispatchQueue
+
+    init(controller: PlayerController, handle: MpvHandle, eventQueue: DispatchQueue) {
+        self.controller = controller
+        self.handle = handle
+        self.eventQueue = eventQueue
+    }
 }
 
 /// mpv 的 wakeup 回调。mpv 在自己的 core 线程上调用它，所以必须是非隔离的顶层函数：
@@ -31,10 +38,8 @@ private struct MpvWakeupContext: Sendable {
 private func mpvWakeup(_ rawContext: UnsafeMutableRawPointer?) {
     guard let rawContext else { return }
     let context = rawContext.assumingMemoryBound(to: MpvWakeupContext.self).pointee
-    let controller = context.controller.takeUnretainedValue()
-    let handle = context.handle
-    controller.eventQueue.async {
-        controller.drainEvents(handle: handle.raw)
+    context.eventQueue.async { [context] in
+        context.controller?.drainEvents(handle: context.handle.raw)
     }
 }
 
@@ -78,6 +83,7 @@ final class PlayerController: NSObject, ObservableObject {
 
     /// 事件队列：mpv 事件泵跑在这里；销毁时同步等它排空，避免句柄悬空。
     nonisolated let eventQueue = DispatchQueue(label: "com.duanju.guoapp.tv.mpv-events")
+    private nonisolated let eventQueueKey = DispatchSpecificKey<Bool>()
 
     private var mpv: OpaquePointer?
     /// 仅在 eventQueue 上读写，防止 destroyMpv 后晚到的 drainEvents 访问已释放句柄。
@@ -99,22 +105,33 @@ final class PlayerController: NSObject, ObservableObject {
     /// 避免已离开的页面在后台起一个没人管、也没人销毁的 mpv 句柄。
     private var stopped = false
 
+    override init() {
+        super.init()
+        eventQueue.setSpecific(key: eventQueueKey, value: true)
+    }
+
     deinit {
         progressTimer?.invalidate()
         for observer in backgroundObservers {
             NotificationCenter.default.removeObserver(observer)
         }
-        eventQueue.sync {
-            if let handle = activeHandle {
-                activeHandle = nil
-                mpv_set_wakeup_callback(handle, nil, nil)
-                mpv_terminate_destroy(handle)
-            }
+        if DispatchQueue.getSpecific(key: eventQueueKey) == true {
+            terminateActiveHandle()
+        } else {
+            eventQueue.sync { terminateActiveHandle() }
         }
         if let contextPointer = wakeupContext {
             contextPointer.deinitialize(count: 1)
             contextPointer.deallocate()
             wakeupContext = nil
+        }
+    }
+
+    private nonisolated func terminateActiveHandle() {
+        if let handle = activeHandle {
+            activeHandle = nil
+            mpv_set_wakeup_callback(handle, nil, nil)
+            mpv_terminate_destroy(handle)
         }
     }
 
@@ -416,7 +433,7 @@ final class PlayerController: NSObject, ObservableObject {
         }
         let contextPointer = UnsafeMutablePointer<MpvWakeupContext>.allocate(capacity: 1)
         contextPointer.initialize(to: MpvWakeupContext(
-            controller: Unmanaged.passUnretained(self), handle: MpvHandle(raw: handle)
+            controller: self, handle: MpvHandle(raw: handle), eventQueue: eventQueue
         ))
         wakeupContext = contextPointer
         eventQueue.sync {
