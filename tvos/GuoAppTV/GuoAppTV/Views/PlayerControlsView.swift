@@ -70,6 +70,7 @@ struct PlayerControlsOverlay: View {
     let onSeek: (Double) -> Void
     let onTogglePause: () -> Void
     let onToggleDanmaku: () -> Void
+    let onPreviousEpisode: (() -> Void)?
     let onOpen: (PlayerSheet) -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -110,6 +111,9 @@ struct PlayerControlsOverlay: View {
                         action: onToggleDanmaku
                     )
                     .focused(focus, equals: .danmaku)
+                    if let onPreviousEpisode {
+                        PlayerControlButton(icon: "backward.end.fill", title: "上一集", action: onPreviousEpisode)
+                    }
                     if showsEpisodes {
                         PlayerControlButton(icon: "list.number", title: "选集") {
                             onOpen(.episodes)

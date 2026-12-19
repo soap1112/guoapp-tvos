@@ -292,6 +292,9 @@ private struct PlayerScreen: View {
                         onSeek: seek(by:),
                         onTogglePause: togglePause,
                         onToggleDanmaku: toggleDanmaku,
+                        onPreviousEpisode: session.currentIndex > 0 ? {
+                            session.playEpisode(at: session.currentIndex - 1)
+                        } : nil,
                         onOpen: openSheet
                     )
                     .transition(.opacity)
