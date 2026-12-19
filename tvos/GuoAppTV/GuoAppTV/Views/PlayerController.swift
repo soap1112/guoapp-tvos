@@ -58,15 +58,15 @@ final class PlayerController: NSObject, ObservableObject {
     var progress: PlaybackProgress { progressModel.progress }
     /// 是否正在起播缓冲（duration <= 0）：仅在出画/重置时切换，不每秒触发重绘。
     @Published private(set) var isBuffering = true
-    @Published var endedToken = 0
-    @Published var failedToken = 0
     /// 临时诊断面板内容：播放状态、音视频编码、硬解、解密、播放地址。
     @Published var debugInfo = ""
     var showsDiagnostics = false
     /// 是否已暂停（播放控件显示暂停 / 播放图标、暂停时不自动隐藏控件）。
     @Published private(set) var isPaused = false
-    /// 进度更新回调（供 PlaybackSession 落盘与预取，不经过 SwiftUI 视图树）。
+    /// 进度更新与播完 / 失败回调（供 PlaybackSession 直接处理，不经过 SwiftUI 视图树）。
     var onProgress: ((PlaybackProgress) -> Void)?
+    var onEnded: (() -> Void)?
+    var onFailed: (() -> Void)?
     /// 视频画面的像素尺寸（video-params/w、h）；推荐页 hero 按它选竖屏 / 横屏版式。
     /// 只在变化时发布，起播与停止时清空。
     @Published private(set) var videoSize: CGSize?
@@ -86,8 +86,10 @@ final class PlayerController: NSObject, ObservableObject {
     private nonisolated let eventQueueKey = DispatchSpecificKey<Bool>()
 
     private var mpv: OpaquePointer?
-    /// 仅在 eventQueue 上读写，防止 destroyMpv 后晚到的 drainEvents 访问已释放句柄。
+    /// 仅在 eventQueue 上读写，防止 destroyMpv 后晚到的 drainEvents 访问已释放句柄或旧集事件误触发回调。
     private nonisolated(unsafe) var activeHandle: OpaquePointer?
+    private nonisolated(unsafe) var activePlaybackGeneration = 0
+    private var playbackGeneration = 0
     private nonisolated(unsafe) var wakeupContext: UnsafeMutablePointer<MpvWakeupContext>?
     private var surface: PlayerHostContainerView?
     private var currentURL: URL?
@@ -172,6 +174,7 @@ final class PlayerController: NSObject, ObservableObject {
 
     func stop() {
         stopped = true
+        playbackGeneration += 1
         destroyMpv()
         pendingPlay = nil
         danmaku.reset()
@@ -230,8 +233,13 @@ final class PlayerController: NSObject, ObservableObject {
     /// 新集解析好后 play() 复用句柄直接 loadfile，省掉销毁重建。
     /// 与 halt() 的区别：halt 连句柄一起销毁，用于播放出错。
     func unload() {
-        if mpv != nil {
+        playbackGeneration += 1
+        if let handle = mpv {
             command(["stop"])
+            eventQueue.sync {
+                activePlaybackGeneration = 0
+                drainEvents(handle: handle)
+            }
         }
         pendingPlay = nil
         updateProgress(PlaybackProgress(position: 0, duration: 0), notify: false)
@@ -245,6 +253,7 @@ final class PlayerController: NSObject, ObservableObject {
 
     /// 出错时停掉句柄：恢复屏保（避免错误页常亮），重试时照常 load() → play()。
     func halt() {
+        playbackGeneration += 1
         destroyMpv()
         pendingPlay = nil
         updateProgress(PlaybackProgress(position: 0, duration: 0), notify: false)
@@ -350,9 +359,11 @@ final class PlayerController: NSObject, ObservableObject {
 
     private func startPlayback(plan: PlaybackPlan, start: Double, danmakuEnabled: Bool, speed: Double = 1.0, enhancement: Bool = false) {
         danmaku.configure(plan: plan, enabled: danmakuEnabled)
+        playbackGeneration += 1
+        let generation = playbackGeneration
         guard let url = URL(string: plan.url) else {
             debugInfo = "播放地址无效"
-            failedToken += 1
+            onFailed?()
             return
         }
         guard let layer = surface?.metalLayer else {
@@ -369,8 +380,14 @@ final class PlayerController: NSObject, ObservableObject {
         debugInfo = "正在加载…"
 
         if let handle = mpv {
-            // 复用句柄换集：只更新逐集选项再 loadfile，跳过销毁与重新初始化
-            // （mpv_initialize 连带 gpu-next / 硬解 / 音频初始化，是切集卡顿的大头）。
+            // 复用句柄换集：先停掉并排空旧文件的挂起事件，再更新逐集选项与 loadfile，
+            // 跳过销毁与重新初始化（mpv_initialize 连带 gpu-next / 硬解 / 音频初始化，是切集卡顿的大头）。
+            command(["stop"])
+            eventQueue.sync {
+                activePlaybackGeneration = 0
+                drainEvents(handle: handle)
+                activePlaybackGeneration = generation
+            }
             applyPerFileOptions(handle, plan: plan, start: start, speed: speed, enhancement: enhancement)
             command(["loadfile", url.absoluteString, "replace"])
             isPaused = getFlag("pause")
@@ -379,7 +396,7 @@ final class PlayerController: NSObject, ObservableObject {
         }
         guard let handle = mpv_create() else {
             debugInfo = "创建播放器失败"
-            failedToken += 1
+            onFailed?()
             return
         }
         mpv = handle
@@ -427,8 +444,8 @@ final class PlayerController: NSObject, ObservableObject {
         let initStatus = mpv_initialize(handle)
         guard initStatus >= 0 else {
             debugInfo = "初始化失败: \(String(cString: mpv_error_string(initStatus)))"
-            failedToken += 1
             destroyMpv()
+            onFailed?()
             return
         }
         let contextPointer = UnsafeMutablePointer<MpvWakeupContext>.allocate(capacity: 1)
@@ -438,6 +455,7 @@ final class PlayerController: NSObject, ObservableObject {
         wakeupContext = contextPointer
         eventQueue.sync {
             activeHandle = handle
+            activePlaybackGeneration = generation
         }
         mpv_set_wakeup_callback(handle, mpvWakeup, contextPointer)
         command(["loadfile", url.absoluteString, "replace"])
@@ -457,6 +475,7 @@ final class PlayerController: NSObject, ObservableObject {
         // 同步等事件队列排空，置空 activeHandle 后再销毁，防止晚到的 drainEvents 访问已释放句柄。
         eventQueue.sync {
             activeHandle = nil
+            activePlaybackGeneration = 0
             mpv_terminate_destroy(handle)
         }
         if let contextPointer = wakeupContext {
@@ -472,6 +491,7 @@ final class PlayerController: NSObject, ObservableObject {
     /// wait_event 超时 0 = 立即返回，不阻塞。
     nonisolated func drainEvents(handle: OpaquePointer) {
         guard handle == activeHandle else { return }
+        let generation = activePlaybackGeneration
         while true {
             guard let event = mpv_wait_event(handle, 0) else { return }
             let eventId = event.pointee.event_id
@@ -483,15 +503,20 @@ final class PlayerController: NSObject, ObservableObject {
                 Task { @MainActor [weak self] in self?.refreshProgress() }
             }
             if eventId == MPV_EVENT_END_FILE {
+                guard generation != 0 else { continue }
                 let endFile = event.pointee.data
                     .assumingMemoryBound(to: mpv_event_end_file.self).pointee
                 if endFile.reason == MPV_END_FILE_REASON_EOF {
-                    Task { @MainActor [weak self] in self?.endedToken += 1 }
+                    Task { @MainActor [weak self] in
+                        guard let self, self.playbackGeneration == generation else { return }
+                        self.onEnded?()
+                    }
                 } else if endFile.reason == MPV_END_FILE_REASON_ERROR {
                     let message = String(cString: mpv_error_string(endFile.error))
                     Task { @MainActor [weak self] in
-                        self?.lastError = message
-                        self?.failedToken += 1
+                        guard let self, self.playbackGeneration == generation else { return }
+                        self.lastError = message
+                        self.onFailed?()
                     }
                 }
                 // STOP / QUIT / REDIRECT：忽略。

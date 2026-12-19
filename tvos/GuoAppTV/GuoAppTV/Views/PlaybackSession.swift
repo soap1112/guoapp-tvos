@@ -60,6 +60,13 @@ final class PlaybackSession: ObservableObject, Identifiable {
         controller.onProgress = { [weak self] value in
             self?.handleProgress(position: value.position, duration: value.duration)
         }
+        controller.onEnded = { [weak self] in
+            self?.handleEnded()
+        }
+        controller.onFailed = { [weak self] in
+            guard let self else { return }
+            Task { await self.handleFailed() }
+        }
     }
 
     // MARK: - 偏好（与设置页的 @AppStorage 同键同默认值，调用时读取）
@@ -214,6 +221,7 @@ final class PlaybackSession: ObservableObject, Identifiable {
     // MARK: - 播放器事件
 
     func handleEnded() {
+        guard plan != nil else { return }
         if autoAdvance, currentIndex + 1 < episodes.count {
             playEpisode(at: currentIndex + 1)
         } else {

@@ -398,14 +398,6 @@ private struct PlayerScreen: View {
         .onChange(of: danmakuEnabled) { enabled in
             controller.setDanmakuEnabled(session.allowsDanmaku && enabled)
         }
-        .onChange(of: controller.endedToken) { token in
-            guard token > 0 else { return }
-            session.handleEnded()
-        }
-        .onChange(of: controller.failedToken) { token in
-            guard token > 0 else { return }
-            Task { await session.handleFailed() }
-        }
         .onDisappear {
             if stopsOnDisappear { session.stop() }
         }

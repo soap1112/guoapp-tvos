@@ -43,8 +43,9 @@ extension Store {
     func syncHongguoCloudHistory(force: Bool = false) async {
         guard let account = hongguoAccount else { return }
         let gen = accountGeneration
+        let deleteGen = historyDeleteGeneration
         await syncHongguoAccountToCore()
-        guard gen == accountGeneration else { return }
+        guard gen == accountGeneration, deleteGen == historyDeleteGeneration else { return }
         guard cloudSyncState != .syncing else { return }
         if !force, let last = lastCloudSyncAt, Date().timeIntervalSince(last) < 30 {
             return
@@ -53,6 +54,10 @@ extension Store {
         do {
             let items = try await CoreClient.shared.hongguoCloudHistory(account: account)
             guard gen == accountGeneration else { return }
+            guard deleteGen == historyDeleteGeneration else {
+                cloudSyncState = .idle
+                return
+            }
             mergeCloudHistory(items)
             authExpired = false
             lastCloudSyncAt = Date()

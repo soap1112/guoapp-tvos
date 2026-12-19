@@ -122,7 +122,15 @@ final class FeedModel: ObservableObject {
     }
 
     private func replaceBatch() async {
-        shownIDs.formUnion(dramas.map(\.id))
+        let currentIDs = Set(dramas.map(\.id))
+        if source == FeedLoader.hongguoSource, !pool.hasMore {
+            // 红果推荐池耗尽后允许重启一轮，但保留当前列表 ID 直到取到真正不同的剧。
+            pool = FeedLoader.initialPool
+            emptyBatches = 0
+            shownIDs = currentIDs
+        } else {
+            shownIDs.formUnion(currentIDs)
+        }
         do {
             for _ in 0..<FeedLoader.maximumRequests {
                 guard source != FeedLoader.hongguoSource || pool.hasMore else { break }

@@ -81,11 +81,16 @@ final class SearchModel: ObservableObject {
         guard source != newSource else { return }
         source = newSource
         task?.cancel()
+        popularTask?.cancel()
         results = []
         searchedQuery = nil
         suggestions = []
         error = nil
         loading = false
+        popular = []
+        popularSource = nil
+        popularLoading = false
+        popularError = nil
         if let key = LiveSearch.query(from: query) {
             task = Task { await search(key) }
         }

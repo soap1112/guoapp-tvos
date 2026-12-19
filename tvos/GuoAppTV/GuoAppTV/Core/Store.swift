@@ -83,6 +83,7 @@ final class Store: ObservableObject {
     @Published var authExpired = false
 
     var accountGeneration = 0
+    var historyDeleteGeneration = 0
     var accountSyncTask: Task<Void, Never>?
 
     private let file: URL
@@ -247,12 +248,14 @@ final class Store: ObservableObject {
 
     /// 清除全部观看记录：「继续观看」清空，追剧列表不受影响。
     func clearHistory() {
+        historyDeleteGeneration += 1
         progress.removeAll()
         persist()
     }
 
     /// 删除某部剧的全部观看记录（最近观看里该剧的整条记录）。
     func deleteHistory(for drama: Drama) {
+        historyDeleteGeneration += 1
         progress.removeAll { $0.drama.id == drama.id }
         persist()
     }

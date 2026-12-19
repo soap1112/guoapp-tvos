@@ -301,6 +301,11 @@ struct HomeView: View {
             }
         } catch {
             guard !Task.isCancelled, !(error is CancellationError), loads.isCurrent(generation) else { return }
+            if firstPage, !showingSaved {
+                items = []
+                hasMore = false
+                warning = ""
+            }
             self.error = error.localizedDescription
         }
         showingSaved = false
