@@ -27,6 +27,14 @@ struct FeedHeroView: View {
                     ProducerView(drama: route.drama)
                 }
         }
+        .alert("换一批", isPresented: Binding(
+            get: { feed.refreshMessage != nil },
+            set: { if !$0 { feed.refreshMessage = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(feed.refreshMessage ?? "")
+        }
         .playbackLauncher(launcher)
     }
 

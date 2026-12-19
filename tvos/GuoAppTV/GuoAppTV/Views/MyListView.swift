@@ -107,7 +107,7 @@ struct MyListView: View {
 
     @ViewBuilder
     private var content: some View {
-        if store.progress.isEmpty && store.follows.isEmpty {
+        if allHistory.isEmpty && store.follows.isEmpty {
             TVStatusView(
                 icon: "heart.text.square",
                 title: "还没有追剧",
@@ -132,7 +132,7 @@ struct MyListView: View {
 
     @ViewBuilder
     private var watchHistorySection: some View {
-        if !store.progress.isEmpty {
+        if !allHistory.isEmpty {
             LazyVStack(alignment: .leading, spacing: 28) {
                 shelfHeader("继续观看", count: filteredCount)
                 filterBar
@@ -164,8 +164,11 @@ struct MyListView: View {
     }
 
     private func rebuildHistory() {
+        let now = Date()
+        let cutoff = Calendar.current.date(byAdding: .month, value: -1, to: now) ?? now
+        let recent = store.recentHistory.prefix { $0.updatedAt >= cutoff }
         allHistory = SeriesGrouping.newestPartPerSeries(
-            store.recentHistory, title: \.drama.title, source: \.drama.source
+            Array(recent), title: \.drama.title, source: \.drama.source
         )
         updateHistorySections()
     }

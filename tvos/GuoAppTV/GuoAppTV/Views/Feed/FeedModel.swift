@@ -42,6 +42,8 @@ final class FeedModel: ObservableObject {
     private var rowFocused = false
     /// 非红果站源往后取片库的下一页页码。
     private var nextCatalogPage = 2
+    private var shownIDs: Set<String> = []
+    @Published var refreshMessage: String?
 
     /// hero 正在播的这部。
     var current: Drama? {
@@ -68,6 +70,7 @@ final class FeedModel: ObservableObject {
             dramas = []
             currentIndex = 0
             resetPool()
+            shownIDs.removeAll()
         }
         self.source = source
         if dramas.isEmpty {
@@ -97,7 +100,11 @@ final class FeedModel: ObservableObject {
             await previousRefresh?.value
             await previousPage?.value
             guard !Task.isCancelled else { return }
-            await refresh(force: force, bypassFreeze: manual, replaceAll: manual)
+            if manual {
+                await replaceBatch()
+            } else {
+                await refresh(force: force)
+            }
             guard !Task.isCancelled else { return }
             refreshTask = nil
             refreshing = false
@@ -114,15 +121,43 @@ final class FeedModel: ObservableObject {
         hasMore = true
     }
 
-    private func refresh(force: Bool, bypassFreeze: Bool = false, replaceAll: Bool = false) async {
+    private func replaceBatch() async {
+        shownIDs.formUnion(dramas.map(\.id))
+        do {
+            for _ in 0..<FeedLoader.maximumRequests {
+                guard source != FeedLoader.hongguoSource || pool.hasMore else { break }
+                let batch = try await fetchNextBatch()
+                try Task.checkCancellation()
+                if let nextPool = batch.pool {
+                    pool = nextPool
+                } else if batch.hasMore {
+                    nextCatalogPage += 1
+                }
+                let fresh = batch.dramas.filter { !shownIDs.contains($0.id) }
+                if !fresh.isEmpty {
+                    apply(fresh)
+                    hasMore = dramas.count < Self.maxCount && batch.hasMore
+                    emptyBatches = 0
+                    return
+                }
+                if !batch.hasMore { break }
+            }
+            refreshMessage = "暂时没有新的推荐"
+        } catch {
+            guard !Task.isCancelled else { return }
+            refreshMessage = UserFacingError.message(for: error)
+        }
+    }
+
+    private func refresh(force: Bool) async {
         let source = source
         do {
             let batch = try await FeedLoader.dramas(source: source, target: Self.targetCount, force: force)
             guard !Task.isCancelled, source == self.source else { return }
-            if rowFocused, !bypassFreeze, !dramas.isEmpty {
+            if rowFocused, !dramas.isEmpty {
                 deferred = batch
             } else {
-                applyFresh(batch, replaceAll: replaceAll)
+                applyFresh(batch)
             }
         } catch {
             guard !Task.isCancelled, !(error is CancellationError), source == self.source else { return }
@@ -138,8 +173,8 @@ final class FeedModel: ObservableObject {
         loadMoreIfNeeded()
     }
 
-    private func applyFresh(_ batch: FeedBatch, keepVisibleDramas: Bool = false, replaceAll: Bool = false) {
-        if dramas.isEmpty || replaceAll {
+    private func applyFresh(_ batch: FeedBatch, keepVisibleDramas: Bool = false) {
+        if dramas.isEmpty {
             apply(batch.dramas)
         } else if keepVisibleDramas {
             dramas = FeedPaging.cap(FeedPaging.merge(existing: dramas, incoming: batch.dramas, id: \.id), limit: Self.maxCount)
@@ -225,14 +260,14 @@ final class FeedModel: ObservableObject {
 
     private func fetchNextBatch() async throws -> FeedBatch {
         if source == FeedLoader.hongguoSource {
-            return try await FeedLoader.moreHongguo(from: pool, existingIDs: Set(dramas.map(\.id)))
+            return try await FeedLoader.moreHongguo(from: pool, existingIDs: shownIDs.union(dramas.map(\.id)))
         }
         return try await FeedLoader.more(source: source, page: nextCatalogPage)
     }
 
     private func appendPage(_ batch: FeedBatch) {
         let merged = FeedPaging.cap(
-            FeedPaging.merge(existing: dramas, incoming: batch.dramas, id: \.id),
+            FeedPaging.merge(existing: dramas, incoming: batch.dramas.filter { !shownIDs.contains($0.id) }, id: \.id),
             limit: Self.maxCount
         )
         let reachedLimit = merged.count >= Self.maxCount
