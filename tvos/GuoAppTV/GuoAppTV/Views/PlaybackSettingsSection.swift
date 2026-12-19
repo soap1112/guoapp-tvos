@@ -14,8 +14,6 @@ struct PlaybackSettingsSection: View {
     private static let qualityOptions = [0, 1080, 720, 480]
     /// 倍速选项：与 iOS 端 playbackSpeeds 一致。
     private static let speedOptions = [0.5, 0.75, 1.0, 1.1, 1.25, 1.5, 2.0, 3.0]
-    /// 弹幕最大显示行数挡位。
-    private static let danmakuLineOptions = [1, 2, 3, 4, 6]
 
     private static func qualityLabel(_ value: Int) -> String {
         value == 0 ? "自动 · 优先高清" : "\(value)P"
@@ -44,10 +42,10 @@ struct PlaybackSettingsSection: View {
                 }
             }
             Toggle("弹幕", isOn: $danmakuEnabled)
-            Picker("弹幕行数", selection: $danmakuMaxLines) {
-                ForEach(Self.danmakuLineOptions, id: \.self) { lines in
-                    Text(Self.danmakuLineLabel(lines)).tag(lines)
-                }
+            NavigationLink {
+                DanmakuLineSettingsView(selection: $danmakuMaxLines)
+            } label: {
+                LabeledContent("弹幕行数", value: "\(danmakuMaxLines) 行")
             }
             Toggle("画质增强", isOn: $videoEnhancement)
         }
@@ -62,8 +60,36 @@ struct PlaybackSettingsSection: View {
         ("en-US", "英语（Jenny）")
     ]
 
-    private static func danmakuLineLabel(_ value: Int) -> String {
-        let descriptions = [1: "极简顶部", 2: "精简顶部", 3: "适中", 4: "常规", 6: "满屏热聊"]
-        return "\(value) 行 · \(descriptions[value] ?? "")"
+}
+
+private struct DanmakuLineSettingsView: View {
+    @Binding var selection: Int
+    @Environment(\.dismiss) private var dismiss
+
+    private let options = [
+        (lines: 1, label: "极简顶部"),
+        (lines: 2, label: "精简顶部"),
+        (lines: 3, label: "适中"),
+        (lines: 4, label: "常规"),
+        (lines: 6, label: "满屏热聊"),
+    ]
+
+    var body: some View {
+        List {
+            ForEach(options, id: \.lines) { option in
+                Button {
+                    selection = option.lines
+                    dismiss()
+                } label: {
+                    HStack {
+                        Text("\(option.lines) 行 · \(option.label)")
+                        Spacer()
+                        if selection == option.lines { Image(systemName: "checkmark") }
+                    }
+                }
+                .accessibilityAddTraits(selection == option.lines ? .isSelected : [])
+            }
+        }
+        .navigationTitle("弹幕行数")
     }
 }
