@@ -106,6 +106,12 @@ final class PlayerController: NSObject, ObservableObject {
     /// stop()（退出播放页）之后不再起播：仍在解析中的异步加载晚回来时直接忽略，
     /// 避免已离开的页面在后台起一个没人管、也没人销毁的 mpv 句柄。
     private var stopped = false
+    var isStopped: Bool { stopped }
+
+    func reactivate() {
+        stopped = false
+        installBackgroundObservers()
+    }
 
     override init() {
         super.init()
@@ -473,15 +479,18 @@ final class PlayerController: NSObject, ObservableObject {
         mpv = nil
         mpv_set_wakeup_callback(handle, nil, nil)
         // 同步等事件队列排空，置空 activeHandle 后再销毁，防止晚到的 drainEvents 访问已释放句柄。
-        eventQueue.sync {
+        let surface = self.surface
+        let contextPointer = wakeupContext
+        wakeupContext = nil
+        eventQueue.async { [self, surface, contextPointer] in
             activeHandle = nil
             activePlaybackGeneration = 0
             mpv_terminate_destroy(handle)
-        }
-        if let contextPointer = wakeupContext {
-            contextPointer.deinitialize(count: 1)
-            contextPointer.deallocate()
-            wakeupContext = nil
+            _ = surface
+            if let contextPointer {
+                contextPointer.deinitialize(count: 1)
+                contextPointer.deallocate()
+            }
         }
     }
 

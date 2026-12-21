@@ -174,6 +174,7 @@ final class HeroSlot {
     private(set) var dramaID: String?
     /// 该停着：加载途中就记下，播放器起播时照这个停在第一帧（PlayerController.startsPaused）。
     private var wantsPaused = false
+    private let controller = PlayerController()
 
     var onChange: (() -> Void)?
     var onReachedEnd: (() -> Void)?
@@ -214,7 +215,8 @@ final class HeroSlot {
     /// 播这部剧：停掉旧的，取详情、按观看记录定起点（没看过从第 1 集开头），新建会话起播；
     /// paused 时停在第一帧（加载途中按了暂停 / 继续也照最新的来）。
     func play(_ drama: Drama, store: Store, paused: Bool) async {
-        stop()
+        unload()
+        if controller.isStopped { controller.reactivate() }
         dramaID = drama.id
         wantsPaused = paused
         refreshStatus()
@@ -236,7 +238,6 @@ final class HeroSlot {
             let resolved = PlaybackLauncher.withEpisodeCount(
                 detail.drama.id.isEmpty ? drama : detail.drama, detail.episodes.count
             )
-            let controller = PlayerController()
             // 屏保按电视的设置照常出现（owner 2026-11-08），不像全屏播放那样一直亮屏。
             controller.keepsScreenAwake = false
             // 图层固定铺满画布，画面由 mpv 按视频方向摆到面板上（mpv 不跟随图层尺寸变化）。
@@ -267,9 +268,14 @@ final class HeroSlot {
     /// 停掉：先暂停再销毁（mpv 在 Apple TV 上的音频输出缓冲约 2 秒，直接销毁时这段声音会接着响完），
     /// 释放会话（不存进度）。
     func stop() {
+        unload()
+        controller.stop()
+    }
+
+    private func unload() {
         subscriptions.removeAll()
-        session?.controller.pause()
         session?.stop()
+        controller.unload()
         session = nil
         dramaID = nil
         wantsPaused = false
