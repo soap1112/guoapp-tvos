@@ -116,10 +116,14 @@ final class PlaybackSession: ObservableObject, Identifiable {
     }
 
     /// 离开播放：存好进度、销毁句柄、取消加载与预取，释放核心里的播放会话。
-    func stop() {
+    func stop(stopController: Bool = true) {
         loadGeneration += 1
         saveProgress(reportToCloud: true)
-        controller.stop()
+        if stopController {
+            controller.stop()
+        } else {
+            controller.unload()
+        }
         prefetchTask?.cancel()
         prefetchTask = nil
         warmTask?.cancel()

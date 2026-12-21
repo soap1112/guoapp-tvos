@@ -68,7 +68,7 @@ final class HeroPlayback: ObservableObject {
 
     /// 离开推荐页 / 转全屏 / 换剧：两个槽都停（先暂停再销毁）。
     func stop() {
-        closePreview()
+        closePreview(destroy: true)
         main.stop()
         intent.choose()
         publish()
@@ -83,7 +83,7 @@ final class HeroPlayback: ObservableObject {
             main.pause()
         }
         previewTask?.cancel()
-        preview.stop()
+        preview.unload()
         publish()
         let slot = preview
         let paused = intent.previewPaused
@@ -137,10 +137,14 @@ final class HeroPlayback: ObservableObject {
         main.fullScreenPresentation
     }
 
-    private func closePreview() {
+    private func closePreview(destroy: Bool = false) {
         previewTask?.cancel()
         previewTask = nil
-        preview.stop()
+        if destroy {
+            preview.stop()
+        } else {
+            preview.unload()
+        }
         isPreviewing = false
         intent.endPreview()
     }
@@ -272,10 +276,14 @@ final class HeroSlot {
         controller.stop()
     }
 
-    private func unload() {
+    /// 仅卸下当前剧并保留 mpv 句柄，供同槽下一次换剧 / 预览直接 loadfile 复用。
+    func unload() {
         subscriptions.removeAll()
-        session?.stop()
-        controller.unload()
+        if let session {
+            session.stop(stopController: false)
+        } else {
+            controller.unload()
+        }
         session = nil
         dramaID = nil
         wantsPaused = false
