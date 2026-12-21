@@ -4,7 +4,7 @@ import Foundation
 /// 焦点离开这一行时回到选定的那部。按下切换后 1.5 秒内不自动预览：这一行随之刷新，
 /// 焦点被挤到旁边那张时，不会停 1 秒就自己换成它。
 struct PreviewSelection: Equatable, Sendable {
-    static let dwell: Duration = .milliseconds(1000)
+    static let dwell: Duration = .milliseconds(300)
     static let quietAfterCommit: TimeInterval = 1.5
 
     var committedID: String

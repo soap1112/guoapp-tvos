@@ -57,8 +57,8 @@ struct PreviewSelectionTests {
         #expect(selection.heroID == "b")
     }
 
-    @Test func dwellIsOneSecond() {
-        #expect(PreviewSelection.dwell == .milliseconds(1000))
+    @Test func dwellIs300Milliseconds() {
+        #expect(PreviewSelection.dwell == .milliseconds(300))
     }
 
     /// 按下切换后的 1.5 秒内不自动预览：焦点被挤到旁边那张时，不会 1 秒后自己换成它。

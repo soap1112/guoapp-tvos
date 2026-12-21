@@ -49,6 +49,8 @@ final class HeroPlayback: ObservableObject {
     private var preview = HeroSlot()
     private var intent = HeroPauseIntent()
     private var previewTask: Task<Void, Never>?
+    private var planPrefetchTask: Task<Void, Never>?
+    private var prefetchedPlans: [String: (PlaybackPlan, Date)] = [:]
 
     init() {
         wire(main)
@@ -62,12 +64,15 @@ final class HeroPlayback: ObservableObject {
     func play(_ drama: Drama, store: Store) async {
         closePreview()
         intent.choose()
-        await main.play(drama, store: store, paused: false)
+        await main.play(drama, store: store, paused: false, initialPlan: takePlan(drama.id))
         publish()
     }
 
     /// 离开推荐页 / 转全屏 / 换剧：两个槽都停（先暂停再销毁）。
     func stop() {
+        planPrefetchTask?.cancel()
+        for value in prefetchedPlans.values { Task { try? await CoreClient.shared.release(session: value.0.session) } }
+        prefetchedPlans.removeAll()
         closePreview(destroy: true)
         main.stop()
         intent.choose()
@@ -88,9 +93,30 @@ final class HeroPlayback: ObservableObject {
         let slot = preview
         let paused = intent.previewPaused
         previewTask = Task { [weak self] in
-            await slot.play(drama, store: store, paused: paused)
+            await slot.play(drama, store: store, paused: paused, initialPlan: self?.takePlan(drama.id))
             self?.publish()
         }
+    }
+
+    func prefetch(_ drama: Drama, store: Store) {
+        planPrefetchTask?.cancel()
+        planPrefetchTask = Task { [weak self] in
+            do {
+                let detail = try await DetailPrefetch.shared.detail(for: drama)
+                guard !Task.isCancelled else { return }
+                let latest = store.latestProgress(for: drama.id)
+                guard let target = ResumeTarget.playbackStart(episodeNumbers: detail.episodes.map(\.number), latestEpisode: latest?.episode, position: latest?.position ?? 0, duration: latest?.duration ?? 0, releaseStatus: detail.drama.releaseStatus), detail.episodes.indices.contains(target.index) else { return }
+                let resolved = PlaybackLauncher.withEpisodeCount(detail.drama.id.isEmpty ? drama : detail.drama, detail.episodes.count)
+                let plan = try await CoreClient.shared.resolve(drama: resolved, episode: detail.episodes[target.index])
+                guard !Task.isCancelled else { Task { try? await CoreClient.shared.release(session: plan.session) }; return }
+                self?.prefetchedPlans[drama.id] = (plan, Date())
+            } catch { }
+        }
+    }
+
+    private func takePlan(_ id: String) -> PlaybackPlan? {
+        guard let value = prefetchedPlans.removeValue(forKey: id), Date().timeIntervalSince(value.1) <= 60 else { return nil }
+        return value.0
     }
 
     /// 焦点离开「接下来」：关掉预览，main 回来——用户没按暂停才接着播。
@@ -218,14 +244,14 @@ final class HeroSlot {
 
     /// 播这部剧：停掉旧的，取详情、按观看记录定起点（没看过从第 1 集开头），新建会话起播；
     /// paused 时停在第一帧（加载途中按了暂停 / 继续也照最新的来）。
-    func play(_ drama: Drama, store: Store, paused: Bool) async {
+    func play(_ drama: Drama, store: Store, paused: Bool, initialPlan: PlaybackPlan? = nil) async {
         unload()
         if controller.isStopped { controller.reactivate() }
         dramaID = drama.id
         wantsPaused = paused
         refreshStatus()
         do {
-            let detail = try await CoreClient.shared.detail(drama: drama)
+            let detail = try await DetailPrefetch.shared.detail(for: drama)
             guard !Task.isCancelled, dramaID == drama.id else { return }
             let latest = store.latestProgress(for: drama.id)
             guard let target = ResumeTarget.playbackStart(
@@ -253,7 +279,8 @@ final class HeroSlot {
                 startIndex: target.index,
                 startPosition: target.position,
                 store: store,
-                controller: controller
+                controller: controller,
+                initialPlan: initialPlan
             )
             // 推荐页的播放不算看过：观看记录、「看过的剧」、继续观看只来自全屏播放（owner 2026-11-08）。
             session.saveGate = { _ in false }

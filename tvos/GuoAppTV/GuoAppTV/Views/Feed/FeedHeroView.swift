@@ -30,6 +30,7 @@ struct FeedHeroView: View {
     /// 当前 hero 剧所属系列的季/部数文案（如「共 3 季」），由 SeriesLookup 异步填充。
     @State private var heroSeriesLabel: String?
     @State private var dwellTask: Task<Void, Never>?
+    @State private var focusPrefetchTask: Task<Void, Never>?
     @Namespace private var focusScope
 
     var body: some View {
@@ -306,7 +307,11 @@ struct FeedHeroView: View {
         upNextFreeze.rowFocusChanged(isFocused: id != nil, currentIDs: feed.upNext.map(\.id))
         selection.focus(id)
         dwellTask?.cancel()
+        focusPrefetchTask?.cancel()
         guard let id else { return }
+        if let drama = feed.upNext.first(where: { $0.id == id }) {
+            focusPrefetchTask = Task { await hero.prefetch(drama, store: store) }
+        }
         dwellTask = Task {
             try? await Task.sleep(for: PreviewSelection.dwell)
             guard !Task.isCancelled else { return }
