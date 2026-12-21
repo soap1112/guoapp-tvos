@@ -310,7 +310,7 @@ struct FeedHeroView: View {
         focusPrefetchTask?.cancel()
         guard let id else { return }
         if let drama = feed.upNext.first(where: { $0.id == id }) {
-            focusPrefetchTask = Task { await hero.prefetch(drama, store: store) }
+            focusPrefetchTask = Task { _ = try? await DetailPrefetch.shared.detail(for: drama) }
         }
         dwellTask = Task {
             try? await Task.sleep(for: PreviewSelection.dwell)

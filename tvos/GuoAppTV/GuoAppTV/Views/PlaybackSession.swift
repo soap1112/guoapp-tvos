@@ -50,14 +50,11 @@ final class PlaybackSession: ObservableObject, Identifiable {
     private var loadTask: Task<Void, Never>?
     private var loadGeneration = 0
 
-    private var initialPlan: PlaybackPlan?
-
-    init(drama: Drama, episodes: [Episode], startIndex: Int, startPosition: Double, store: Store, controller: PlayerController, initialPlan: PlaybackPlan? = nil) {
+    init(drama: Drama, episodes: [Episode], startIndex: Int, startPosition: Double, store: Store, controller: PlayerController) {
         self.drama = drama
         self.episodes = episodes
         self.store = store
         self.controller = controller
-        self.initialPlan = initialPlan
         self.currentIndex = startIndex
         self.startPosition = startPosition
         controller.onProgress = { [weak self] value in
@@ -150,12 +147,6 @@ final class PlaybackSession: ObservableObject, Identifiable {
             Task { try? await CoreClient.shared.release(session: previous) }
         }
         plan = nil
-        if let initialPlan {
-            self.initialPlan = nil
-            replacePlan(with: initialPlan)
-            controller.play(plan: initialPlan, start: startPosition, danmakuEnabled: danmakuEnabled, speed: playbackSpeed, enhancement: videoEnhancement)
-            return
-        }
         loadTask = Task { await load() }
     }
 
