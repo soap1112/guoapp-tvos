@@ -4,6 +4,7 @@ struct PlaybackSettingsSection: View {
     @AppStorage("danmakuEnabled") private var danmakuEnabled = true
     @AppStorage("danmakuMaxLines") private var danmakuMaxLines = 6
     @AppStorage("autoAdvance") private var autoAdvance = true
+    @AppStorage("heroAutoplay") private var heroAutoplay = true
     @AppStorage("preferredQuality") private var preferredQuality = 0
     @AppStorage("playbackSpeed") private var playbackSpeed = 1.0
     @AppStorage("speakDramaTitle") private var speakDramaTitle = true
@@ -21,6 +22,7 @@ struct PlaybackSettingsSection: View {
 
     var body: some View {
         Section("播放") {
+            Toggle("进入推荐页自动播放", isOn: $heroAutoplay)
             Toggle("自动连播", isOn: $autoAdvance)
             Toggle("朗读短剧标题", isOn: $speakDramaTitle)
                 .onChange(of: speakDramaTitle) { enabled in
