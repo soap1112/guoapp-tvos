@@ -17,7 +17,7 @@ struct UpNextRow: View {
                 Text("接下来")
                     .font(.system(size: TVTheme.TextSize.callout, weight: .bold))
                     .foregroundColor(TVTheme.textPrimary)
-                Text(" · 停留预览，按下切换")
+                Text(" · 停留预览，按下全屏观看")
                     .font(.system(size: TVTheme.TextSize.caption))
                     .foregroundColor(TVTheme.textTertiary)
             }

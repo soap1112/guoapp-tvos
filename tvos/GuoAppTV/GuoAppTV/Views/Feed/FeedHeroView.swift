@@ -25,8 +25,10 @@ struct FeedHeroView: View {
     @State private var upNextFreeze = UpNextFreeze()
     @State private var loadedSource: String?
     @State private var heroTask: Task<Void, Never>?
-    /// hero 还在加载时按了「全屏观看」：会话一建好就转全屏。
-    @State private var pendingFullScreen = false
+    /// hero 还在加载时按了「全屏观看」或点击了「接下来」海报：对应剧的会话一建好就转全屏。
+    @State private var pendingFullScreenDramaID: String?
+    /// 当前 hero 剧所属系列的季/部数文案（如「共 3 季」），由 SeriesLookup 异步填充。
+    @State private var heroSeriesLabel: String?
     @State private var dwellTask: Task<Void, Never>?
     @Namespace private var focusScope
 
@@ -82,14 +84,22 @@ struct FeedHeroView: View {
         .onDisappear {
             isVisible = false
             userStartedHero = false
-            pendingFullScreen = false
+            pendingFullScreenDramaID = nil
             dwellTask?.cancel()
             stopHero()
         }
         .onReceive(hero.$session) { session in
-            guard pendingFullScreen, session != nil else { return }
+            guard let targetID = pendingFullScreenDramaID, session?.drama.id == targetID else { return }
             // 等这一轮发布结束、hero.session 已经赋值后再转全屏。
             DispatchQueue.main.async { watchFullScreen() }
+        }
+        .task(id: heroDrama?.id) {
+            heroSeriesLabel = nil
+            guard let drama = heroDrama else { return }
+            if case .found(let group) = await SeriesLookup.shared.outcome(of: drama),
+               group.parts.count > 1 {
+                heroSeriesLabel = "共 \(group.parts.count) \(group.unit)"
+            }
         }
         .onChange(of: feed.state) { state in
             // 推荐页第一屏出来了（缓存或新取的）：后台检查追剧更新（6 小时内查过的跳过）。
@@ -99,8 +109,10 @@ struct FeedHeroView: View {
             if let id { selection.commit(id) }
         }
         // 只有选定的剧变了（按下海报、播完换下一部）才换会话；预览只换封面和介绍，不重新加载。
-        .onChange(of: selection.committedID) { _ in
-            pendingFullScreen = false
+        .onChange(of: selection.committedID) { newID in
+            if pendingFullScreenDramaID != newID {
+                pendingFullScreenDramaID = nil
+            }
             startHero()
         }
         // 预览：焦点停 1 秒的那部开始实时播放，选定的这部原地暂停；焦点离开这一行时它回来。
@@ -160,6 +172,7 @@ struct FeedHeroView: View {
             VStack(alignment: .leading, spacing: Self.infoToRowSpacing) {
                 HeroInfoPanel(
                     drama: shown,
+                    seriesLabel: heroSeriesLabel,
                     isPreview: selection.previewID != nil,
                     status: hero.status,
                     autoAdvance: autoAdvance,
@@ -269,16 +282,18 @@ struct FeedHeroView: View {
     }
 
     private func watchFullScreen() {
-        guard let presentation = hero.fullScreenPresentation else {
+        let targetID = pendingFullScreenDramaID ?? committedDrama?.id
+        guard let presentation = hero.fullScreenPresentation,
+              targetID == nil || presentation.drama.id == targetID else {
             // 详情还没取回：记下来，会话建好后再转（不默默吞掉这次按键）；停在封面时先开始。
-            pendingFullScreen = true
+            pendingFullScreenDramaID = targetID
             if isIdle {
                 userStartedHero = true
-                startHero()
             }
+            startHero()
             return
         }
-        pendingFullScreen = false
+        pendingFullScreenDramaID = nil
         // 用户主动转全屏看这部：追剧更新的角标消失（自动播放和预览不算）。
         store.acknowledgeUpdate(dramaID: presentation.drama.id)
         stopHero()
@@ -301,14 +316,15 @@ struct FeedHeroView: View {
 
     private func commit(_ drama: Drama) {
         dwellTask?.cancel()
-        // 按下的正是在预览的那部：预览直接转正（不重新加载）；按下别的：选定的这部马上被换掉，不必再接着播。
+        // 按下的正是在预览的那部：预览直接转正（不重新加载），直接进入全屏播放；
+        // 按下别的：先切到这部再等会话建好自动进全屏，不强制刷新下方推荐列表。
         if drama.id != selection.committedID, !hero.promotePreview(dramaID: drama.id) {
             hero.abandonPreview()
         }
         selection.commit(drama.id)
         feed.select(drama)
-        // 像以前一样刷新这一行（换成新 hero 之后的那一组）；按下后 1.5 秒内不自动预览（PreviewSelection）。
-        upNextFreeze.refresh(currentIDs: feed.upNext.map(\.id))
+        pendingFullScreenDramaID = drama.id
+        watchFullScreen()
     }
 }
 

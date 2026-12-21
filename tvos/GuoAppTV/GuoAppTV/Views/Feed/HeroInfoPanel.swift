@@ -4,6 +4,7 @@ import SwiftUI
 /// 角标（热播 / 预览）、标签与状态、大标题、简介、播放进度行、操作按钮（全屏观看 / 暂停 / 追剧 / 选集）。
 struct HeroInfoPanel: View {
     let drama: Drama
+    var seriesLabel: String? = nil
     let isPreview: Bool
     let status: HeroPlayback.Status
     let autoAdvance: Bool
@@ -60,6 +61,7 @@ struct HeroInfoPanel: View {
         var parts = Array(drama.tags.prefix(3))
         if !drama.releaseLabel.isEmpty { parts.append(drama.releaseLabel) }
         if drama.episodes > 0 { parts.append("共 \(drama.episodes) 集") }
+        if let seriesLabel, !seriesLabel.isEmpty { parts.append(seriesLabel) }
         return parts.joined(separator: " · ")
     }
 
