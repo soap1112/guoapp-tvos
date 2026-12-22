@@ -87,12 +87,12 @@ final class PlaybackSession: ObservableObject, Identifiable {
     func start() {
         guard !hasStarted else { return }
         hasStarted = true
-        startLoad()
+        startLoad(reason: "start")
     }
 
     func retry() {
         gatewayReviveAttempts = 0
-        startLoad()
+        startLoad(reason: "retry")
     }
 
     /// 播放中选集：与详情页点分集一致，从头播放。先存好旧集进度并卸下旧集
@@ -115,7 +115,7 @@ final class PlaybackSession: ObservableObject, Identifiable {
         startPosition = 0
         lastSavedPosition = -1
         gatewayReviveAttempts = 0
-        startLoad()
+        startLoad(reason: "episode:\(index)")
     }
 
     /// 离开播放：存好进度、销毁句柄、取消加载与预取，释放核心里的播放会话。
@@ -144,13 +144,14 @@ final class PlaybackSession: ObservableObject, Identifiable {
         }
     }
 
-    private func startLoad() {
+    private func startLoad(reason: String) {
         loadGeneration += 1
         loadTask?.cancel()
         if let previous = plan?.session {
             Task { try? await CoreClient.shared.release(session: previous) }
         }
         plan = nil
+        DiagnosticLog.record("session load(\(reason)) epIndex=\(currentIndex) start=\(Int(startPosition))")
         loadTask = Task { await load() }
     }
 
@@ -231,8 +232,11 @@ final class PlaybackSession: ObservableObject, Identifiable {
 
     func handleEnded() {
         guard plan != nil else { return }
-        if PlaybackRules.isPrematureEOF(position: controller.progress.position, duration: controller.progress.duration) {
-            DiagnosticLog.record("playback ended prematurely; handling as playback failure")
+        let pos = controller.progress.position
+        let dur = controller.progress.duration
+        let premature = PlaybackRules.isPrematureEOF(position: pos, duration: dur)
+        DiagnosticLog.record("session eof epIndex=\(currentIndex) pos=\(Int(pos)) dur=\(Int(dur)) premature=\(premature)")
+        if premature {
             Task { await self.handleFailed() }
             return
         }
@@ -260,7 +264,7 @@ final class PlaybackSession: ObservableObject, Identifiable {
             gatewayReviveAttempts += 1
             DiagnosticLog.record("playback restarted: the gateway was lost since this episode started")
             if position > 0 { startPosition = position }
-            startLoad()
+            startLoad(reason: "gateway-revive")
             return
         }
         if plan.hasAlternative {

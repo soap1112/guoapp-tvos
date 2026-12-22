@@ -13,7 +13,8 @@ enum PlaybackRules {
     static let maxGatewayReviveAttempts = 1
 
     static func isPrematureEOF(position: Double, duration: Double) -> Bool {
-        duration >= 15 && position >= 0 && duration - position > 5
+        if duration <= 0 { return true }
+        return duration >= 15 && position >= 0 && duration - position > 5
     }
 
     /// 播放失败后若本机播放服务代数变化且未超重试上限，才自动重新起播。

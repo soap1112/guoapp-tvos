@@ -7,7 +7,7 @@ struct PlaybackRulesTests {
         #expect(PlaybackRules.isPrematureEOF(position: 2, duration: 60))
         #expect(!PlaybackRules.isPrematureEOF(position: 58, duration: 60))
         #expect(!PlaybackRules.isPrematureEOF(position: 5, duration: 10))
-        #expect(!PlaybackRules.isPrematureEOF(position: 0, duration: 0))
+        #expect(PlaybackRules.isPrematureEOF(position: 0, duration: 0))
     }
 
     @Test func prefetchTriggersSixtySecondsBeforeEnd() {
