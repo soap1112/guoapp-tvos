@@ -134,6 +134,7 @@ final class PlaybackSession: ObservableObject, Identifiable {
         loadTask?.cancel()
         loadTask = nil
         let sessions = [plan?.session, prefetchedPlan?.session].compactMap { $0 }
+        plan = nil
         prefetchedPlan = nil
         prefetchedIndex = nil
         Task {
@@ -154,6 +155,7 @@ final class PlaybackSession: ObservableObject, Identifiable {
     }
 
     private func load() async {
+        guard !Task.isCancelled else { return }
         guard currentIndex < episodes.count else {
             onReachedEnd?()
             return
@@ -229,6 +231,11 @@ final class PlaybackSession: ObservableObject, Identifiable {
 
     func handleEnded() {
         guard plan != nil else { return }
+        if PlaybackRules.isPrematureEOF(position: controller.progress.position, duration: controller.progress.duration) {
+            DiagnosticLog.record("playback ended prematurely; handling as playback failure")
+            Task { await self.handleFailed() }
+            return
+        }
         if autoAdvance, currentIndex + 1 < episodes.count {
             playEpisode(at: currentIndex + 1)
         } else {

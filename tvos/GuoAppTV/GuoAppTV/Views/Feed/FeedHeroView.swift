@@ -92,7 +92,10 @@ struct FeedHeroView: View {
         .onReceive(hero.$session) { session in
             guard let targetID = pendingFullScreenDramaID, session?.drama.id == targetID else { return }
             // 等这一轮发布结束、hero.session 已经赋值后再转全屏。
-            DispatchQueue.main.async { watchFullScreen() }
+            DispatchQueue.main.async {
+                guard pendingFullScreenDramaID == session?.drama.id, fullScreen == nil else { return }
+                watchFullScreen()
+            }
         }
         .task(id: heroDrama?.id) {
             heroSeriesLabel = nil
@@ -286,6 +289,7 @@ struct FeedHeroView: View {
     }
 
     private func watchFullScreen() {
+        guard fullScreen == nil else { return }
         let targetID = pendingFullScreenDramaID ?? committedDrama?.id
         guard let presentation = hero.fullScreenPresentation,
               targetID == nil || presentation.drama.id == targetID else {

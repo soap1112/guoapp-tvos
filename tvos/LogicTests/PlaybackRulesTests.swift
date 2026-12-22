@@ -3,6 +3,13 @@ import Testing
 
 /// 播放规则的特征测试：锁住播放页现有行为（预取、进度节流、换集时预取是否保留）。
 struct PlaybackRulesTests {
+    @Test func prematureEOFDetection() {
+        #expect(PlaybackRules.isPrematureEOF(position: 2, duration: 60))
+        #expect(!PlaybackRules.isPrematureEOF(position: 58, duration: 60))
+        #expect(!PlaybackRules.isPrematureEOF(position: 5, duration: 10))
+        #expect(!PlaybackRules.isPrematureEOF(position: 0, duration: 0))
+    }
+
     @Test func prefetchTriggersSixtySecondsBeforeEnd() {
         #expect(PlaybackRules.prefetchIndex(
             position: 50, duration: 100, currentIndex: 0, episodeCount: 3, prefetchedIndex: nil, prefetchInFlight: false

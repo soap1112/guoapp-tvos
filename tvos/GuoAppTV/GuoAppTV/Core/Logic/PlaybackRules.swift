@@ -12,6 +12,10 @@ enum PlaybackRules {
     /// 同一集因本机播放服务（gateway）恢复最多自动重启次数，防止探活异常时陷入无限重解析循环。
     static let maxGatewayReviveAttempts = 1
 
+    static func isPrematureEOF(position: Double, duration: Double) -> Bool {
+        duration >= 15 && position >= 0 && duration - position > 5
+    }
+
     /// 播放失败后若本机播放服务代数变化且未超重试上限，才自动重新起播。
     static func shouldRestartAfterGatewayRevival(attempts: Int, generationChanged: Bool) -> Bool {
         generationChanged && attempts < maxGatewayReviveAttempts

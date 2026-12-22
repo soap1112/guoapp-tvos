@@ -31,6 +31,9 @@ final class FeedModel: ObservableObject {
     private var rowFocused = false
     /// 非红果站源往后取片库的下一页页码。
     private var nextCatalogPage = 2
+    private var focusedUpNextID: String?
+    private var feedGeneration = 0
+    private var loadMoreTask: Task<Void, Never>?
 
     /// hero 正在播的这部。
     var current: Drama? {
@@ -49,6 +52,15 @@ final class FeedModel: ObservableObject {
     /// 取回来后接到 hero 后面（FeedSplice）：正在播的不打断，「接下来」换成新的。
     /// 没有缓存（第一次启动）时照旧等新推荐回来，期间显示骨架。
     func load(source: String, force: Bool = false) async {
+        if self.source != source || force {
+            feedGeneration += 1
+            loadMoreTask?.cancel()
+            loadMoreTask = nil
+            hasMore = false
+            loadingMore = false
+            emptyBatches = 0
+            nextCatalogPage = 2
+        }
         if self.source != source {
             refreshTask?.cancel()
             dramas = []
@@ -69,10 +81,20 @@ final class FeedModel: ObservableObject {
     }
 
     private func refresh(force: Bool) async {
+        if force {
+            feedGeneration += 1
+            loadMoreTask?.cancel()
+            loadMoreTask = nil
+            hasMore = false
+            loadingMore = false
+            emptyBatches = 0
+            nextCatalogPage = 2
+        }
+        let generation = feedGeneration
         let source = source
         do {
             let batch = try await FeedLoader.dramas(source: source, target: Self.targetCount, force: force)
-            guard !Task.isCancelled, source == self.source else { return }
+            guard !Task.isCancelled, generation == feedGeneration, source == self.source else { return }
             if dramas.isEmpty {
                 apply(batch.dramas)
             } else if let fresh = deferred.offer(batch.dramas, rowFocused: rowFocused) {
@@ -82,6 +104,7 @@ final class FeedModel: ObservableObject {
             emptyBatches = 0
             nextCatalogPage = 2
             loadMoreIfNeeded()
+            checkFocusedUpNext()
         } catch is CancellationError {
             // 被取消（换站源或被更新的请求取代）：不是失败，不改状态。
             return
@@ -95,6 +118,7 @@ final class FeedModel: ObservableObject {
     /// 「接下来」这一行有没有焦点（FeedHeroView 告知）：焦点离开时把存着的新推荐接上。
     func setRowFocused(_ focused: Bool) {
         rowFocused = focused
+        if !focused { focusedUpNextID = nil }
         guard !focused, let fresh = deferred.rowFocusEnded() else { return }
         splice(fresh)
     }
@@ -121,6 +145,7 @@ final class FeedModel: ObservableObject {
 
     /// 底排焦点向右接近末尾时，主动向后拉取更多推荐短剧。
     func loadMoreIfNeeded(near focusedID: String) {
+        focusedUpNextID = focusedID
         let items = upNext
         guard let focusedIndex = items.firstIndex(where: { $0.id == focusedID }) else { return }
         guard FeedPaging.shouldLoadMore(
@@ -141,14 +166,17 @@ final class FeedModel: ObservableObject {
     }
 
     private func loadMore() {
+        guard loadMoreTask == nil else { return }
         loadingMore = true
+        let generation = feedGeneration
         let source = source
         let page = nextCatalogPage
-        Task {
-            defer { loadingMore = false }
-            guard let batch = try? await FeedLoader.more(source: source, page: page), source == self.source else {
+        loadMoreTask = Task {
+            defer { if generation == feedGeneration { loadingMore = false; loadMoreTask = nil } }
+            guard let batch = try? await FeedLoader.more(source: source, page: page),
+                  !Task.isCancelled, generation == feedGeneration, source == self.source else {
                 // 核心说暂时没有新的推荐或网络出错：这一轮不再取，先绕回开头；下次加载时再试。
-                if source == self.source { hasMore = false }
+                if generation == feedGeneration, source == self.source { hasMore = false }
                 return
             }
             let merged = FeedPaging.merge(existing: dramas, incoming: batch.dramas, id: \.id)
@@ -157,7 +185,15 @@ final class FeedModel: ObservableObject {
             hasMore = progress.hasMore
             emptyBatches = progress.emptyBatches
             nextCatalogPage = page + 1
+            loadingMore = false
+            loadMoreTask = nil
+            checkFocusedUpNext()
         }
+    }
+
+    private func checkFocusedUpNext() {
+        guard let focusedUpNextID else { return }
+        loadMoreIfNeeded(near: focusedUpNextID)
     }
 
     /// 换上新剧单（FeedLoader 已去重）；重新加载时若正在播的那部还在，hero 不跳。
