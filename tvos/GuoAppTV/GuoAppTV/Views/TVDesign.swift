@@ -192,6 +192,7 @@ struct TVPrimaryButton: View {
     var icon: String? = nil
     /// 准备中：图标换成加载圈。
     var isLoading = false
+    var showsTitle = true
     let action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -199,21 +200,24 @@ struct TVPrimaryButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: showsTitle ? 12 : 0) {
                 if isLoading {
                     ProgressView()
                 } else if let icon {
                     Image(systemName: icon)
                         .font(.system(size: TVTheme.TextSize.caption, weight: .semibold))
                 }
-                Text(title)
-                    .font(.system(size: TVTheme.TextSize.body, weight: .semibold))
+                if showsTitle {
+                    Text(title)
+                        .font(.system(size: TVTheme.TextSize.body, weight: .semibold))
+                }
             }
-            .padding(.horizontal, 40)
+            .padding(.horizontal, showsTitle ? 40 : 24)
             .padding(.vertical, 19)
             .foregroundColor(focused ? TVTheme.ink : TVTheme.textPrimary)
             .background(Capsule().fill(focused ? AnyShapeStyle(TVTheme.textPrimary) : AnyShapeStyle(TVTheme.accentGradient)))
         }
+        .accessibilityLabel(title)
         .buttonStyle(TVPressButtonStyle())
         .focused($focused)
         .scaleEffect(focused && !reduceMotion ? TVTheme.buttonScale : 1)
@@ -226,6 +230,7 @@ struct TVPrimaryButton: View {
 struct TVSecondaryButton: View {
     let title: String
     var icon: String? = nil
+    var showsTitle = true
     let action: () -> Void
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -233,19 +238,22 @@ struct TVSecondaryButton: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
+            HStack(spacing: showsTitle ? 12 : 0) {
                 if let icon {
                     Image(systemName: icon)
                         .font(.system(size: TVTheme.TextSize.caption, weight: .medium))
                 }
-                Text(title)
-                    .font(.system(size: TVTheme.TextSize.body, weight: .medium))
+                if showsTitle {
+                    Text(title)
+                        .font(.system(size: TVTheme.TextSize.body, weight: .medium))
+                }
             }
-            .padding(.horizontal, 36)
+            .padding(.horizontal, showsTitle ? 36 : 24)
             .padding(.vertical, 19)
             .foregroundColor(focused ? TVTheme.ink : TVTheme.textPrimary)
             .background(Capsule().fill(focused ? TVTheme.textPrimary : TVTheme.surfaceBright))
         }
+        .accessibilityLabel(title)
         .buttonStyle(TVPressButtonStyle())
         .focused($focused)
         .scaleEffect(focused && !reduceMotion ? TVTheme.buttonScale : 1)

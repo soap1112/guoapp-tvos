@@ -103,24 +103,30 @@ struct HeroInfoPanel: View {
             TVPrimaryButton(
                 title: status.error == nil ? "全屏观看" : "重试",
                 icon: status.error == nil ? "play.fill" : "arrow.clockwise",
-                isLoading: !isIdle && !status.showsVideo && status.error == nil
+                isLoading: !isIdle && !status.showsVideo && status.error == nil,
+                showsTitle: false
             ) {
                 if status.error == nil { onWatch() } else { onRetry() }
             }
             .prefersDefaultFocus(true, in: defaultFocus)
             TVSecondaryButton(
                 title: isIdle ? "播放" : (status.paused ? "继续" : "暂停"),
-                icon: isIdle || status.paused ? "play.fill" : "pause.fill"
+                icon: isIdle || status.paused ? "play.fill" : "pause.fill",
+                showsTitle: false
             ) {
                 onTogglePause()
             }
-            TVSecondaryButton(title: isFollowing ? "已追剧" : "追剧", icon: isFollowing ? "heart.fill" : "heart") {
+            TVSecondaryButton(
+                title: isFollowing ? "已追剧" : "追剧",
+                icon: isFollowing ? "heart.fill" : "heart",
+                showsTitle: false
+            ) {
                 onFollow()
             }
-            TVSecondaryButton(title: "选集", icon: "list.number") {
+            TVSecondaryButton(title: "选集", icon: "list.number", showsTitle: false) {
                 onEpisodes()
             }
-            TVSecondaryButton(title: "换一批", icon: "arrow.clockwise") {
+            TVSecondaryButton(title: "换一批", icon: "arrow.clockwise", showsTitle: false) {
                 onRefresh()
             }
         }
