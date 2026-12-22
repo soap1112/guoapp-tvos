@@ -39,7 +39,8 @@ struct HeroInfoPanel: View {
                 Text(drama.description)
                     .font(.system(size: TVTheme.TextSize.body))
                     .foregroundColor(TVTheme.textPrimary.opacity(0.78))
-                    .lineLimit(2)
+                    .lineSpacing(6)
+                    .lineLimit(5)
                     .frame(maxWidth: 900, alignment: .leading)
             }
             progressRow
