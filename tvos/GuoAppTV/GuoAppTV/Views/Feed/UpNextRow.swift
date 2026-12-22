@@ -15,6 +15,8 @@ struct UpNextRow: View {
     @FocusState private var focusedID: String?
     @State private var rightEdgeTapCount = 0
     @State private var lastRightEdgeTapAt: Date = .distantPast
+    @State private var focusFirstNewAfterLoad = false
+    @State private var countBeforeLoad = 0
 
     static var posterSize: CGSize { CGSize(width: 160, height: 240) }
 
@@ -24,7 +26,7 @@ struct UpNextRow: View {
                 Text("接下来")
                     .font(.system(size: TVTheme.TextSize.callout, weight: .bold))
                     .foregroundColor(TVTheme.textPrimary)
-                Text(" · 停留预览，按下全屏观看，滑到最右连按两下向右换一批")
+                Text(" · 停留预览，按下全屏观看，滑到最右连按两下向右加载")
                     .font(.system(size: TVTheme.TextSize.caption))
                     .foregroundColor(TVTheme.textTertiary)
             }
@@ -51,6 +53,17 @@ struct UpNextRow: View {
                         withAnimation(.easeOut(duration: 0.2)) {
                             proxy.scrollTo(id, anchor: .center)
                         }
+                    }
+                }
+                .onChange(of: dramas.count) { newCount in
+                    guard focusFirstNewAfterLoad, newCount > countBeforeLoad,
+                          dramas.indices.contains(countBeforeLoad) else { return }
+                    focusFirstNewAfterLoad = false
+                    focusedID = dramas[countBeforeLoad].id
+                }
+                .onChange(of: isRefreshing) { refreshing in
+                    if !refreshing, dramas.count <= countBeforeLoad {
+                        focusFirstNewAfterLoad = false
                     }
                 }
                 .onMoveCommand { direction in
@@ -80,14 +93,20 @@ struct UpNextRow: View {
         lastRightEdgeTapAt = now
         if rightEdgeTapCount >= 2 {
             rightEdgeTapCount = 0
-            onRefreshTail()
+            triggerTailLoad()
         }
+    }
+
+    private func triggerTailLoad() {
+        countBeforeLoad = dramas.count
+        focusFirstNewAfterLoad = true
+        onRefreshTail()
     }
 
     private var refreshTile: some View {
         let isFocused = focusedID == Self.refreshTileID
         return Button {
-            onRefreshTail()
+            triggerTailLoad()
         } label: {
             VStack(spacing: 14) {
                 if isRefreshing {
@@ -96,7 +115,7 @@ struct UpNextRow: View {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 34, weight: .semibold))
                 }
-                Text(isRefreshing ? "刷新中…" : "换一批")
+                Text(isRefreshing ? "加载中…" : "加载")
                     .font(.system(size: TVTheme.TextSize.caption, weight: .semibold))
             }
             .foregroundColor(isFocused ? TVTheme.ink : TVTheme.textPrimary)
