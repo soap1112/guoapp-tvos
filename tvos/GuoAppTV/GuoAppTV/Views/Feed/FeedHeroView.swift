@@ -94,7 +94,7 @@ struct FeedHeroView: View {
             guard let targetID = pendingFullScreenDramaID, session?.drama.id == targetID else { return }
             // 等这一轮发布结束、hero.session 已经赋值后再转全屏。
             DispatchQueue.main.async {
-                guard pendingFullScreenDramaID == session?.drama.id, fullScreen == nil else { return }
+                guard pendingFullScreenDramaID == session?.drama.id, fullScreen == nil, activeFullScreen == nil else { return }
                 watchFullScreen()
             }
         }
@@ -269,7 +269,7 @@ struct FeedHeroView: View {
     }
 
     private func startHero() {
-        guard isVisible, fullScreen == nil, !isIdle, let drama = committedDrama else { return }
+        guard isVisible, fullScreen == nil, activeFullScreen == nil, !isIdle, let drama = committedDrama else { return }
         // 已经在播（或正在加载）这一部：不重来（例如预览转正、在推荐页上又选中了推荐标签）。
         guard hero.mainDramaID != drama.id else { return }
         heroTask?.cancel()
@@ -284,7 +284,7 @@ struct FeedHeroView: View {
     }
 
     private func watchFullScreen() {
-        guard fullScreen == nil else { return }
+        guard fullScreen == nil, activeFullScreen == nil else { return }
         let targetID = pendingFullScreenDramaID ?? committedDrama?.id
         guard let presentation = hero.fullScreenPresentation,
               targetID == nil || presentation.drama.id == targetID else {
