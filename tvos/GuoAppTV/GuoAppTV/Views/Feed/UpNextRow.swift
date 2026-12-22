@@ -51,7 +51,7 @@ struct UpNextRow: View {
         }
         .buttonStyle(TVPressButtonStyle())
         .focused($focusedID, equals: drama.id)
-        .tvFocusEffect(focused: isFocused, scale: TVTheme.focusScale, cornerRadius: TVTheme.posterRadius, stroke: false)
+        .tvFocusEffect(focused: isFocused, scale: TVTheme.focusScale, cornerRadius: TVTheme.posterRadius)
         .zIndex(isFocused ? 1 : 0)
     }
 }

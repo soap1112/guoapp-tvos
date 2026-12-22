@@ -206,7 +206,13 @@ struct TVPosterCard: View {
                     .transition(.opacity)
                 }
             }
+            .overlay {
+                RoundedRectangle(cornerRadius: TVTheme.posterRadius, style: .continuous)
+                    .strokeBorder(TVTheme.textPrimary, lineWidth: TVTheme.focusRing)
+                    .opacity(focused ? 1 : 0)
+            }
             .animation(reduceMotion ? nil : TVTheme.feedbackAnimation, value: isLoading)
+            .animation(reduceMotion ? nil : TVTheme.focusAnimation, value: focused)
     }
 
     /// 右上角角标：仅在显式传入（如「更新至 N 集」「共 N 部」）时显示，保持海报画面干净。
