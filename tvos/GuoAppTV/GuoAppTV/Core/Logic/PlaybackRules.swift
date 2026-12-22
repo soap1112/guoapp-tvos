@@ -9,6 +9,13 @@ enum PlaybackRules {
     static let prefetchLeadSeconds = 60.0
     /// 进度落盘间隔（秒），与 Dart 侧一致。
     static let saveIntervalSeconds = 5.0
+    /// 同一集因本机播放服务（gateway）恢复最多自动重启次数，防止探活异常时陷入无限重解析循环。
+    static let maxGatewayReviveAttempts = 1
+
+    /// 播放失败后若本机播放服务代数变化且未超重试上限，才自动重新起播。
+    static func shouldRestartAfterGatewayRevival(attempts: Int, generationChanged: Bool) -> Bool {
+        generationChanged && attempts < maxGatewayReviveAttempts
+    }
 
     /// 还剩 60 秒内（且大于 0）时返回要预取的下一集下标；最后一集、已预取过或正在预取时为 nil。
     static func prefetchIndex(

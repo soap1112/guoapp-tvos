@@ -35,4 +35,16 @@ struct UpNextFreeze: Equatable, Sendable {
     mutating func refresh(currentIDs: [String]) {
         if frozenIDs != nil { frozenIDs = currentIDs }
     }
+
+    /// 焦点仍在行内时后台加载了更多推荐剧：只把新追加的 ID 接到末尾，不打乱已有顺序与焦点位置。
+    mutating func appendNew(from currentIDs: [String]) {
+        guard var frozen = frozenIDs else { return }
+        var seen = Set(frozen)
+        var changed = false
+        for id in currentIDs where seen.insert(id).inserted {
+            frozen.append(id)
+            changed = true
+        }
+        if changed { frozenIDs = frozen }
+    }
 }

@@ -38,7 +38,11 @@ final class FeedModel: ObservableObject {
     }
 
     var upNext: [Drama] {
-        UpNext.window(count: dramas.count, current: currentIndex).map { dramas[$0] }
+        UpNext.window(
+            count: dramas.count,
+            current: currentIndex,
+            limit: max(dramas.count - 1, UpNext.defaultLimit)
+        ).map { dramas[$0] }
     }
 
     /// 先显示核心存着的推荐（立刻有内容，hero 马上开始），再在后台取一份新的（force 时让核心从头取），
@@ -115,11 +119,28 @@ final class FeedModel: ObservableObject {
         loadMoreIfNeeded()
     }
 
+    /// 底排焦点向右接近末尾时，主动向后拉取更多推荐短剧。
+    func loadMoreIfNeeded(near focusedID: String) {
+        let items = upNext
+        guard let focusedIndex = items.firstIndex(where: { $0.id == focusedID }) else { return }
+        guard FeedPaging.shouldLoadMore(
+            focusedIndex: focusedIndex,
+            count: items.count,
+            hasMore: hasMore,
+            loading: loadingMore
+        ) else { return }
+        loadMore()
+    }
+
     /// hero 之后剩下的不够填满「接下来」时往后取一批，接在剧单后面（FeedPaging），
     /// 这样一直往下看都是新的剧，而不是循环同一批；取不到（没有更多或出错）时才绕回开头。
     private func loadMoreIfNeeded() {
         guard FeedPaging.shouldLoadMore(currentIndex: currentIndex, count: dramas.count, hasMore: hasMore, loading: loadingMore)
         else { return }
+        loadMore()
+    }
+
+    private func loadMore() {
         loadingMore = true
         let source = source
         let page = nextCatalogPage

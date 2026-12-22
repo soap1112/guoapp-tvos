@@ -8,6 +8,12 @@ struct FeedPagingTests {
         #expect(!FeedPaging.shouldLoadMore(currentIndex: 0, count: 15, hasMore: true, loading: false))
     }
 
+    @Test func loadsMoreWhenFocusedNearRowTail() {
+        #expect(FeedPaging.shouldLoadMore(focusedIndex: 6, count: 10, hasMore: true, loading: false))
+        #expect(!FeedPaging.shouldLoadMore(focusedIndex: 2, count: 10, hasMore: true, loading: false))
+        #expect(!FeedPaging.shouldLoadMore(focusedIndex: 9, count: 10, hasMore: false, loading: false))
+    }
+
     @Test func noMoreWhenFeedIsExhaustedOrBusy() {
         #expect(!FeedPaging.shouldLoadMore(currentIndex: 14, count: 15, hasMore: false, loading: false))
         #expect(!FeedPaging.shouldLoadMore(currentIndex: 14, count: 15, hasMore: true, loading: true))

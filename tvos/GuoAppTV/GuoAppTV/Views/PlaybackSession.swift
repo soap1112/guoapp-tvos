@@ -49,6 +49,7 @@ final class PlaybackSession: ObservableObject, Identifiable {
     /// 只让最后一次加载起播（load() 在解析返回后检查取消与代数）。
     private var loadTask: Task<Void, Never>?
     private var loadGeneration = 0
+    private var gatewayReviveAttempts = 0
 
     init(drama: Drama, episodes: [Episode], startIndex: Int, startPosition: Double, store: Store, controller: PlayerController) {
         self.drama = drama
@@ -90,6 +91,7 @@ final class PlaybackSession: ObservableObject, Identifiable {
     }
 
     func retry() {
+        gatewayReviveAttempts = 0
         startLoad()
     }
 
@@ -112,6 +114,7 @@ final class PlaybackSession: ObservableObject, Identifiable {
         currentIndex = index
         startPosition = 0
         lastSavedPosition = -1
+        gatewayReviveAttempts = 0
         startLoad()
     }
 
@@ -243,7 +246,11 @@ final class PlaybackSession: ObservableObject, Identifiable {
         await CoreClient.shared.reviveGateway()
         let generation = await CoreClient.shared.gatewayGeneration
         guard gen == loadGeneration, self.plan?.session == plan.session else { return }
-        if generation != planGeneration {
+        if PlaybackRules.shouldRestartAfterGatewayRevival(
+            attempts: gatewayReviveAttempts,
+            generationChanged: generation != planGeneration
+        ) {
+            gatewayReviveAttempts += 1
             DiagnosticLog.record("playback restarted: the gateway was lost since this episode started")
             if position > 0 { startPosition = position }
             startLoad()

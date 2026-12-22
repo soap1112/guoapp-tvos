@@ -65,4 +65,11 @@ struct UpNextFreezeTests {
         freeze.refresh(currentIDs: ["c", "d"])
         #expect(freeze.visibleIDs(current: ["x", "y"]) == ["x", "y"])
     }
+
+    @Test func appendNewExtendsFrozenRowTailWithoutShiftingExisting() {
+        var freeze = UpNextFreeze()
+        freeze.rowFocusChanged(isFocused: true, currentIDs: ["b", "c", "d"])
+        freeze.appendNew(from: ["b", "c", "d", "e", "f"])
+        #expect(freeze.visibleIDs(current: ["b", "c", "d", "e", "f"]) == ["b", "c", "d", "e", "f"])
+    }
 }

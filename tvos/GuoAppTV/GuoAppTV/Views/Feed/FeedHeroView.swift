@@ -102,6 +102,9 @@ struct FeedHeroView: View {
                 heroSeriesLabel = "共 \(group.parts.count) \(group.unit)"
             }
         }
+        .onChange(of: feed.dramas.count) { _ in
+            upNextFreeze.appendNew(from: feed.upNext.map(\.id))
+        }
         .onChange(of: feed.state) { state in
             // 推荐页第一屏出来了（缓存或新取的）：后台检查追剧更新（6 小时内查过的跳过）。
             if state == .loaded { FollowUpdateChecker.shared.checkIfDue(store: store) }
@@ -309,7 +312,8 @@ struct FeedHeroView: View {
         dwellTask?.cancel()
         focusPrefetchTask?.cancel()
         guard let id else { return }
-        if let drama = feed.upNext.first(where: { $0.id == id }) {
+        feed.loadMoreIfNeeded(near: id)
+        if let drama = feed.dramas.first(where: { $0.id == id }) {
             focusPrefetchTask = Task { _ = try? await DetailPrefetch.shared.detail(for: drama) }
         }
         dwellTask = Task {

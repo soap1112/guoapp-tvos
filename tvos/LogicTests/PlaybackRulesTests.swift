@@ -53,4 +53,10 @@ struct PlaybackRulesTests {
         #expect(!PlaybackRules.disablesIdleTimer(hasPlayer: false, paused: false, keepsScreenAwake: true))
         #expect(!PlaybackRules.disablesIdleTimer(hasPlayer: true, paused: false, keepsScreenAwake: false))
     }
+
+    @Test func gatewayRevivalRestartsAtMostOncePerEpisode() {
+        #expect(PlaybackRules.shouldRestartAfterGatewayRevival(attempts: 0, generationChanged: true))
+        #expect(!PlaybackRules.shouldRestartAfterGatewayRevival(attempts: 1, generationChanged: true))
+        #expect(!PlaybackRules.shouldRestartAfterGatewayRevival(attempts: 0, generationChanged: false))
+    }
 }

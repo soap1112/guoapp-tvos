@@ -2,11 +2,20 @@ import Foundation
 
 /// 推荐流往后续（与上游「发现」页一致：用 more 继续取，而不是循环同一批）。
 enum FeedPaging {
+    /// 底排向右滚动时，焦点距离末尾不足这么多部就提前拉取下一批推荐。
+    static let prefetchTailThreshold = 5
+
     /// hero 之后剩下的不够填满「接下来」（10 部）时，先取下一批；没有更多或正在取时不取。
     static func shouldLoadMore(currentIndex: Int, count: Int, hasMore: Bool, loading: Bool) -> Bool {
         guard hasMore, !loading else { return false }
         let remaining = count - currentIndex - 1
         return remaining < UpNext.defaultLimit
+    }
+
+    /// 底排焦点接近当前列表末尾时触发加载更多。
+    static func shouldLoadMore(focusedIndex: Int, count: Int, hasMore: Bool, loading: Bool) -> Bool {
+        guard hasMore, !loading, focusedIndex >= 0, focusedIndex < count else { return false }
+        return (count - 1 - focusedIndex) < prefetchTailThreshold
     }
 
     /// 连续这么多批都没有新剧才认为暂时取完（实测核心的 more 偶尔会空一批，但后面还有）。
