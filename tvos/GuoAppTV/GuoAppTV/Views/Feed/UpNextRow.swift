@@ -15,8 +15,7 @@ struct UpNextRow: View {
     @FocusState private var focusedID: String?
     @State private var rightEdgeTapCount = 0
     @State private var lastRightEdgeTapAt: Date = .distantPast
-    @State private var focusFirstNewAfterLoad = false
-    @State private var countBeforeLoad = 0
+    @State private var idsBeforeLoad: Set<String>?
 
     static var posterSize: CGSize { CGSize(width: 160, height: 240) }
 
@@ -55,15 +54,22 @@ struct UpNextRow: View {
                         }
                     }
                 }
-                .onChange(of: dramas.count) { newCount in
-                    guard focusFirstNewAfterLoad, newCount > countBeforeLoad,
-                          dramas.indices.contains(countBeforeLoad) else { return }
-                    focusFirstNewAfterLoad = false
-                    focusedID = dramas[countBeforeLoad].id
+                .onChange(of: dramas.map(\.id)) { newIDs in
+                    guard let before = idsBeforeLoad,
+                          let firstNewID = newIDs.first(where: { !before.contains($0) }) else { return }
+                    idsBeforeLoad = nil
+                    // 等新插入的海报视图完成挂载后再切焦点并滚过去，避免被 tvOS 留在最右侧。
+                    DispatchQueue.main.async {
+                        focusedID = firstNewID
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo(firstNewID, anchor: .center)
+                        }
+                    }
                 }
                 .onChange(of: isRefreshing) { refreshing in
-                    if !refreshing, dramas.count <= countBeforeLoad {
-                        focusFirstNewAfterLoad = false
+                    if !refreshing, let before = idsBeforeLoad,
+                       !dramas.contains(where: { !before.contains($0.id) }) {
+                        idsBeforeLoad = nil
                     }
                 }
                 .onMoveCommand { direction in
@@ -98,8 +104,7 @@ struct UpNextRow: View {
     }
 
     private func triggerTailLoad() {
-        countBeforeLoad = dramas.count
-        focusFirstNewAfterLoad = true
+        idsBeforeLoad = Set(dramas.map(\.id))
         onRefreshTail()
     }
 
