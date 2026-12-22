@@ -327,22 +327,25 @@ struct FeedHeroView: View {
 
     private func focusUpNext(_ id: String?) {
         let isRowFocused = id != nil
-        let dramaID = id == UpNextRow.refreshTileID ? nil : id
         rowFocused = isRowFocused
         feed.setRowFocused(isRowFocused)
         upNextFreeze.rowFocusChanged(isFocused: isRowFocused, currentIDs: feed.upNext.map(\.id))
-        selection.focus(dramaID)
         dwellTask?.cancel()
         focusPrefetchTask?.cancel()
-        guard let dramaID else { return }
-        feed.loadMoreIfNeeded(near: dramaID)
-        if let drama = feed.dramas.first(where: { $0.id == dramaID }) {
+        if id == UpNextRow.refreshTileID {
+            // 焦点停在「加载」卡片时保持当前预览状态不变，避免跳回最初选定的剧。
+            return
+        }
+        selection.focus(id)
+        guard let id else { return }
+        feed.loadMoreIfNeeded(near: id)
+        if let drama = feed.dramas.first(where: { $0.id == id }) {
             focusPrefetchTask = Task { _ = try? await DetailPrefetch.shared.detail(for: drama) }
         }
         dwellTask = Task {
             try? await Task.sleep(for: PreviewSelection.dwell)
             guard !Task.isCancelled else { return }
-            selection.dwellElapsed(for: dramaID)
+            selection.dwellElapsed(for: id)
         }
     }
 
