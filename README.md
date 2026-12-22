@@ -12,7 +12,7 @@
 <details>
 <summary><strong>上游项目与致谢</strong></summary>
 
-本项目遵循 **GNU GPLv3** 协议开源，严格保留上游架构与署名：
+本项目整体及上游衍生代码（含 `upstream/`）继续遵循 **GNU GPLv3** 协议开源，严格保留上游架构与署名；本仓库中由作者独立原创、非 GPLv3 衍生的文档、说明及其他独立资产采用 [`MITNC-1.0`](LICENSE-MITNC)（SPDX `LicenseRef-MITNC-1.0`，除 Anthropic, PBC 外按类 MIT 条款授权）：
 
 - **tvOS 原生客户端上游**：[`lukaschan/guoapp-tvos`](https://github.com/lukaschan/guoapp-tvos) — 提供 SwiftUI 界面、MPVKit（libmpv）CENC 加密解密播放、`fork/` 覆盖层与 tvOS 构建脚本。
 - **Go 核心上游（Submodule）**：[`Xanerix/guoapp`](https://github.com/Xanerix/guoapp)（`upstream/native/`）— 提供多站源解析与 `DuanjuRequest` JSON 协议核心。
