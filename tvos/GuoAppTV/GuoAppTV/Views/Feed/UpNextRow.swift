@@ -21,23 +21,31 @@ struct UpNextRow: View {
                     .font(.system(size: TVTheme.TextSize.caption))
                     .foregroundColor(TVTheme.textTertiary)
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(spacing: 32) {
-                    ForEach(dramas) { drama in
-                        poster(drama)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 32) {
+                        ForEach(dramas) { drama in
+                            poster(drama)
+                                .id(drama.id)
+                        }
+                    }
+                    // 给焦点放大留出空间，不被裁掉。
+                    .padding(.vertical, 20)
+                    .padding(.horizontal, 12)
+                }
+                .frame(width: 1192, alignment: .leading)
+                .clipped()
+                .onChange(of: focusedID) { id in
+                    onFocus(id)
+                    if let id {
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo(id, anchor: .center)
+                        }
                     }
                 }
-                // 给焦点放大留出空间，不被裁掉。
-                .padding(.vertical, 20)
-                .padding(.horizontal, 12)
             }
-            .frame(width: 1192, alignment: .leading)
-            .clipped()
         }
         .focusSection()
-        .onChange(of: focusedID) { id in
-            onFocus(id)
-        }
     }
 
     private func poster(_ drama: Drama) -> some View {

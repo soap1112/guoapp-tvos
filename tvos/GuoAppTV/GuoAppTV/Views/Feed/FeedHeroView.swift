@@ -189,7 +189,8 @@ struct FeedHeroView: View {
                     onTogglePause: togglePlayback,
                     isIdle: isIdle,
                     onFollow: { store.toggleFollow(shown) },
-                    onEpisodes: { path.append(shown) }
+                    onEpisodes: { path.append(shown) },
+                    onRefresh: { Task { await loadFeed(force: true) } }
                 )
                 .opacity(rowFocused ? 0.55 : 1)
                 if !upNextDramas.isEmpty {

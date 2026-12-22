@@ -175,8 +175,12 @@ final class FeedModel: ObservableObject {
             defer { if generation == feedGeneration { loadingMore = false; loadMoreTask = nil } }
             guard let batch = try? await FeedLoader.more(source: source, page: page),
                   !Task.isCancelled, generation == feedGeneration, source == self.source else {
-                // 核心说暂时没有新的推荐或网络出错：这一轮不再取，先绕回开头；下次加载时再试。
-                if generation == feedGeneration, source == self.source { hasMore = false }
+                // 单次请求失败不立即锁死 hasMore，按空批上限（3 次）退避，避免偶发抖动导致后续永远翻不动页。
+                if generation == feedGeneration, source == self.source {
+                    let progress = FeedPaging.afterBatch(hasMore: true, grew: false, emptyBatches: emptyBatches)
+                    hasMore = progress.hasMore
+                    emptyBatches = progress.emptyBatches
+                }
                 return
             }
             let merged = FeedPaging.merge(existing: dramas, incoming: batch.dramas, id: \.id)

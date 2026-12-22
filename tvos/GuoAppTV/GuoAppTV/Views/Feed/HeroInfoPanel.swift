@@ -19,6 +19,7 @@ struct HeroInfoPanel: View {
     var isIdle = false
     let onFollow: () -> Void
     let onEpisodes: () -> Void
+    let onRefresh: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
@@ -118,6 +119,9 @@ struct HeroInfoPanel: View {
             }
             TVSecondaryButton(title: "选集", icon: "list.number") {
                 onEpisodes()
+            }
+            TVSecondaryButton(title: "换一批", icon: "arrow.clockwise") {
+                onRefresh()
             }
         }
         .focusSection()
