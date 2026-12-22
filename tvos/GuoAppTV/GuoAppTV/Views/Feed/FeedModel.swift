@@ -17,6 +17,7 @@ final class FeedModel: ObservableObject {
     @Published private(set) var dramas: [Drama] = []
     @Published private(set) var currentIndex = 0
     @Published private(set) var state: LoadState = .loading
+    @Published private(set) var isRefreshingMore = false
 
     /// 推荐流还能不能往后取（取完一批后由核心告知）。
     private var hasMore = false
@@ -163,6 +164,39 @@ final class FeedModel: ObservableObject {
         guard FeedPaging.shouldLoadMore(currentIndex: currentIndex, count: dramas.count, hasMore: hasMore, loading: loadingMore)
         else { return }
         loadMore()
+    }
+
+    /// 底排滑到最右边时主动刷新下一批：强制从核心拉新推荐并追加到末尾，不打断当前焦点位置。
+    func refreshMoreFromTail() {
+        guard !isRefreshingMore, !loadingMore else { return }
+        isRefreshingMore = true
+        let generation = feedGeneration
+        let source = source
+        loadMoreTask?.cancel()
+        loadMoreTask = Task {
+            defer {
+                if generation == feedGeneration {
+                    isRefreshingMore = false
+                    loadMoreTask = nil
+                }
+            }
+            guard let batch = try? await FeedLoader.dramas(source: source, target: Self.targetCount, force: true),
+                  !Task.isCancelled, generation == feedGeneration, source == self.source else {
+                return
+            }
+            let merged = FeedPaging.merge(existing: dramas, incoming: batch.dramas, id: \.id)
+            if merged.count > dramas.count {
+                dramas = merged
+            } else if !batch.dramas.isEmpty {
+                splice(batch.dramas)
+            }
+            hasMore = batch.hasMore
+            emptyBatches = 0
+            nextCatalogPage = 2
+            isRefreshingMore = false
+            loadMoreTask = nil
+            checkFocusedUpNext()
+        }
     }
 
     private func loadMore() {

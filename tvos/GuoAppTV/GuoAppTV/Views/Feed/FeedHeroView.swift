@@ -194,7 +194,13 @@ struct FeedHeroView: View {
                 )
                 .opacity(rowFocused ? 0.55 : 1)
                 if !upNextDramas.isEmpty {
-                    UpNextRow(dramas: upNextDramas, onFocus: focusUpNext, onCommit: commit)
+                    UpNextRow(
+                        dramas: upNextDramas,
+                        isRefreshing: feed.isRefreshingMore,
+                        onFocus: focusUpNext,
+                        onCommit: commit,
+                        onRefreshTail: { feed.refreshMoreFromTail() }
+                    )
                 }
             }
             .padding(.leading, 80)
@@ -320,21 +326,23 @@ struct FeedHeroView: View {
     }
 
     private func focusUpNext(_ id: String?) {
-        rowFocused = id != nil
-        feed.setRowFocused(id != nil)
-        upNextFreeze.rowFocusChanged(isFocused: id != nil, currentIDs: feed.upNext.map(\.id))
-        selection.focus(id)
+        let isRowFocused = id != nil
+        let dramaID = id == UpNextRow.refreshTileID ? nil : id
+        rowFocused = isRowFocused
+        feed.setRowFocused(isRowFocused)
+        upNextFreeze.rowFocusChanged(isFocused: isRowFocused, currentIDs: feed.upNext.map(\.id))
+        selection.focus(dramaID)
         dwellTask?.cancel()
         focusPrefetchTask?.cancel()
-        guard let id else { return }
-        feed.loadMoreIfNeeded(near: id)
-        if let drama = feed.dramas.first(where: { $0.id == id }) {
+        guard let dramaID else { return }
+        feed.loadMoreIfNeeded(near: dramaID)
+        if let drama = feed.dramas.first(where: { $0.id == dramaID }) {
             focusPrefetchTask = Task { _ = try? await DetailPrefetch.shared.detail(for: drama) }
         }
         dwellTask = Task {
             try? await Task.sleep(for: PreviewSelection.dwell)
             guard !Task.isCancelled else { return }
-            selection.dwellElapsed(for: id)
+            selection.dwellElapsed(for: dramaID)
         }
     }
 

@@ -23,31 +23,34 @@ struct HeroInfoPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            badge
-            if !metadata.isEmpty {
-                Text(metadata)
-                    .font(.system(size: TVTheme.TextSize.caption, weight: .medium))
-                    .foregroundColor(TVTheme.textSecondary)
-                    .lineLimit(1)
+            VStack(alignment: .leading, spacing: 22) {
+                badge
+                if !metadata.isEmpty {
+                    Text(metadata)
+                        .font(.system(size: TVTheme.TextSize.caption, weight: .medium))
+                        .foregroundColor(TVTheme.textSecondary)
+                        .lineLimit(1)
+                }
+                Text(drama.title)
+                    .font(.system(size: TVTheme.TextSize.hero, weight: .heavy))
+                    .foregroundColor(TVTheme.textPrimary)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                if !drama.description.isEmpty {
+                    Text(drama.description)
+                        .font(.system(size: TVTheme.TextSize.body))
+                        .foregroundColor(TVTheme.textPrimary.opacity(0.78))
+                        .lineSpacing(6)
+                        .lineLimit(5)
+                        .frame(maxWidth: 900, alignment: .leading)
+                }
+                progressRow
             }
-            Text(drama.title)
-                .font(.system(size: TVTheme.TextSize.hero, weight: .heavy))
-                .foregroundColor(TVTheme.textPrimary)
-                .lineLimit(2)
-                .minimumScaleFactor(0.6)
-            if !drama.description.isEmpty {
-                Text(drama.description)
-                    .font(.system(size: TVTheme.TextSize.body))
-                    .foregroundColor(TVTheme.textPrimary.opacity(0.78))
-                    .lineSpacing(6)
-                    .lineLimit(5)
-                    .frame(maxWidth: 900, alignment: .leading)
-            }
-            progressRow
+            .frame(width: width, alignment: .leading)
             buttons
                 .padding(.top, 8)
         }
-        .frame(width: width, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var badge: some View {
@@ -131,6 +134,7 @@ struct HeroInfoPanel: View {
                 onRefresh()
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .focusSection()
     }
 }
