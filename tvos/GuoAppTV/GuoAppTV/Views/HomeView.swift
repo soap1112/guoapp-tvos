@@ -281,7 +281,7 @@ struct HomeView: View {
                         items = result.items
                         RankingSnapshotStore.shared.save(board: board, items: result.items)
                     } else {
-                        items += result.items
+                        items = FeedPaging.merge(existing: items, incoming: result.items, id: \.id)
                     }
                     hasMore = result.hasMore
                     warning = result.warning
@@ -294,7 +294,7 @@ struct HomeView: View {
                 if firstPage {
                     items = result.items
                 } else {
-                    items += result.items
+                    items = FeedPaging.merge(existing: items, incoming: result.items, id: \.id)
                 }
                 hasMore = result.hasMore
                 warning = result.warning

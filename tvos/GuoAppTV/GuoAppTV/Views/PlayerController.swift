@@ -400,6 +400,7 @@ final class PlayerController: NSObject, ObservableObject {
             updateIdleTimer()
             return
         }
+        eventQueue.sync {}
         guard let handle = mpv_create() else {
             debugInfo = "创建播放器失败"
             onFailed?()

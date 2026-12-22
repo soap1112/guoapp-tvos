@@ -103,6 +103,8 @@ final class PlaybackSession: ObservableObject, Identifiable {
         saveProgress(reportToCloud: true)
         controller.unload()
         if !PlaybackRules.keepsPrefetch(prefetchedIndex: prefetchedIndex, target: index) {
+            prefetchTask?.cancel()
+            prefetchTask = nil
             if let stale = prefetchedPlan {
                 Task { try? await CoreClient.shared.release(session: stale.session) }
             }
@@ -243,6 +245,7 @@ final class PlaybackSession: ObservableObject, Identifiable {
         if autoAdvance, currentIndex + 1 < episodes.count {
             playEpisode(at: currentIndex + 1)
         } else {
+            if dur > 0 { saveProgress(position: dur, duration: dur, reportToCloud: true) }
             onReachedEnd?()
         }
     }

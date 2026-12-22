@@ -41,6 +41,15 @@ struct SearchView: View {
     }
 }
 
+private extension SeriesEntry where Item == Drama {
+    var searchID: String {
+        switch self {
+        case .single(let drama): "single:\(drama.id)"
+        case .series(let group): "series:\(group.key)"
+        }
+    }
+}
+
 /// 搜索结果与状态：没输入时「大家都在看」；输入后「找到 N 部短剧」+ 网格 / 加载骨架 / 没有找到 / 失败重试。
 private struct SearchResultsView: View {
     @ObservedObject var model: SearchModel
@@ -139,8 +148,8 @@ private struct SearchResultsView: View {
     private var resultGrid: some View {
         let entries = model.groupedResults
         return LazyVGrid(columns: TVTheme.posterColumns(), spacing: 32) {
-            ForEach(entries.indices, id: \.self) { index in
-                switch entries[index] {
+            ForEach(entries, id: \.searchID) { entry in
+                switch entry {
                 case .single(let drama):
                     TVPosterCard(drama: drama, isLoading: launcher.loadingDramaID == drama.id, onSelect: { onOpen(drama) })
                         .onPlayPauseCommand { launcher.play(drama, store: store) }
