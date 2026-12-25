@@ -27,6 +27,10 @@
 - 修复播放一会后 tvOS 屏保自动弹出：mpv 不是 AVPlayer，系统不知道在播视频；
   播放时禁止系统空闲计时器，暂停 / 停止 / 切后台时恢复。
 
+## 2.69
+
+- 同步上游核心到 Xanerix/guoapp `ddadf1c`（fix(desktop): 恢复浏览页键盘滚动并避免鼠标误触追剧（#373））。本次仅更新 Go 核心（submodule 指针），tvOS 应用代码无改动。
+
 ## 2.68
 
 - 同步上游核心到 Xanerix/guoapp `a82a327`（docs: 红果弹幕表情已通过实机验证，移除开发快照标记（#361））。本次仅更新 Go 核心（submodule 指针），tvOS 应用代码无改动。
