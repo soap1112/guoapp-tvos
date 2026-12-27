@@ -28,3 +28,9 @@ tvos-deploy.local.json
 # 纯逻辑测试包（tvos/Package.swift）的 SwiftPM 产物
 tvos/.build/
 tvos/.swiftpm/
+# Android TV 构建产物与本地环境配置
+android-tv/.gradle/
+android-tv/build/
+android-tv/app/build/
+android-tv/local.properties
+android-tv/app/src/main/jniLibs/
