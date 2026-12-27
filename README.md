@@ -1,9 +1,9 @@
-# 红果短剧 Apple TV 版（真果鉴 / 火龙果短剧 增强版）
+# 红果短剧 Apple TV / Android TV 版（真果鉴 / 火龙果短剧 增强版）
 
 <details>
 <summary><strong>项目简介</strong></summary>
 
-基于 SwiftUI + Go 核心 + MPVKit（libmpv）的 Apple TV（tvOS）原生短剧客户端，支持红果短剧及全站源播放。
+基于 **SwiftUI（tvOS） / Jetpack Compose for TV（Android TV）** + 共享 **Go 核心** + **libmpv（MPVKit / mpv-android）** 的双端客厅大屏原生短剧客户端，支持红果短剧及全站源播放。
 
 本仓库在 [`lukaschan/guoapp-tvos`](https://github.com/lukaschan/guoapp-tvos) 基础上做了面向客厅大屏与跨端追剧的深度增强，核心解决**「手机红果看了什么，回家打开 Apple TV 直接接着看」**的问题。
 
@@ -72,6 +72,26 @@ python3 scripts/build_tvos.py
 ```
 
 构建产物位于 `dist/tvos/`（未签名 IPA），可通过 [atvloadly](https://github.com/bitxeno/atvloadly) 或 Xcode 签名后安装到 Apple TV。
+
+### Android TV（电视 / 电视盒子）
+
+#### 方式一：直接下载安装包（推荐普通用户，无需编译）
+在 GitHub **Releases** 页面下载对应架构的 APK，通过 U 盘或局域网传输工具直接安装到电视/盒子即可：
+- `guoapp-android-tv-arm64-v8a-debug.apk`（~73 MB，推荐绝大多数 64 位 Android TV / 盒子）
+- `guoapp-android-tv-armeabi-v7a-debug.apk`（~69 MB，老旧 32 位盒子备用）
+
+#### 方式二：本地从源码构建（开发者）
+需要 macOS / Linux + JDK 17 + Android SDK（含 NDK 28）+ Go 环境：
+
+```sh
+# 一键编译 Go 核心 (.so) 并打出 ARM64 / ARMv7 分包 APK
+python3 scripts/build_android_tv.py --all-sources
+
+# 如已编译过 .so，仅快速重打 APK
+python3 scripts/build_android_tv.py --all-sources --skip-native
+```
+
+构建产物位于 `dist/android-tv/`，可通过 `adb install -r dist/android-tv/guoapp-android-tv-arm64-v8a-debug.apk` 直接安装到电视或 Android TV 模拟器。
 
 </details>
 
