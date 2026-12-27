@@ -67,6 +67,13 @@ class AppStore(
 
     fun loginClient(): HongguoAccountClient = accountClient
 
+    fun recordLocalProgress(record: WatchRecord) {
+        synchronized(stateLock) {
+            _watchHistory.value =
+                listOf(record) + _watchHistory.value.filterNot { it.series.bookId == record.series.bookId }
+        }
+    }
+
     fun logout() {
         storage.clearAccount()
         synchronized(stateLock) {

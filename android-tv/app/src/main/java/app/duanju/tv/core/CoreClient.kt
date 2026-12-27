@@ -122,6 +122,10 @@ object CoreClient {
 
 private fun Any.toJsonElement(): JsonElement =
     when (this) {
+        is JsonElement -> {
+            this
+        }
+
         is String -> {
             kotlinx.serialization.json.JsonPrimitive(this)
         }

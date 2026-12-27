@@ -1,6 +1,5 @@
 package app.duanju.tv.ui.feed
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +25,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.duanju.tv.core.AppStore
+import app.duanju.tv.core.SeriesItem
 import app.duanju.tv.ui.components.PosterCard
 import app.duanju.tv.ui.theme.TvColors
 import app.duanju.tv.ui.theme.TvTextSize
@@ -33,10 +33,10 @@ import app.duanju.tv.ui.theme.TvTextSize
 @Composable
 fun FeedScreen(
     store: AppStore,
+    onSeriesClick: (SeriesItem) -> Unit,
     modifier: Modifier = Modifier,
     feedViewModel: FeedViewModel = viewModel(),
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
     val state by feedViewModel.uiState.collectAsState()
     val account by store.account.collectAsState()
     Column(modifier.fillMaxSize().padding(horizontal = 44.dp)) {
@@ -78,7 +78,7 @@ fun FeedScreen(
                 ) {
                     itemsIndexed(state.items, key = { _, item -> item.id }) { index, item ->
                         PosterCard(item) {
-                            Toast.makeText(context, "播放器将在 Phase 2 接入：《${item.title}》", Toast.LENGTH_SHORT).show()
+                            onSeriesClick(item)
                         }
                         androidx.compose.runtime.LaunchedEffect(index, state.items.size) {
                             feedViewModel.loadMoreIfNeeded(index)

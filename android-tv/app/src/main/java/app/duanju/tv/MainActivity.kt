@@ -27,6 +27,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.duanju.tv.core.AppStore
 import app.duanju.tv.core.CoreClient
+import app.duanju.tv.core.SeriesItem
+import app.duanju.tv.player.PlayerScreen
 import app.duanju.tv.ui.feed.FeedScreen
 import app.duanju.tv.ui.login.HongguoLoginDialog
 import app.duanju.tv.ui.theme.GuoAppTvTheme
@@ -57,18 +59,39 @@ private fun MainTvContent(
     var initialized by remember { mutableStateOf(false) }
     var startupError by remember { mutableStateOf<String?>(null) }
     var startupAttempt by remember { mutableIntStateOf(0) }
+    var playingSeries by remember { mutableStateOf<SeriesItem?>(null) }
     val showLogin by store.showLoginDialog.collectAsState()
+    val activeSeries = playingSeries
     LaunchedEffect(startupAttempt) { initializeApp(store, dataDir, { initialized = true }, { startupError = it }) }
-    Column(Modifier.fillMaxSize()) {
-        MainNavigationBar(selectedTab) { selectedTab = it }
-        MainBody(store, selectedTab, initialized, startupError, Modifier.weight(1f)) {
-            startupError = null
-            initialized = false
-            startupAttempt += 1
+    if (activeSeries != null) {
+        PlayerScreen(store, activeSeries) { playingSeries = null }
+    } else {
+        Column(Modifier.fillMaxSize()) {
+            MainNavigationBar(selectedTab) { selectedTab = it }
+            MainBody(
+                store,
+                selectedTab,
+                initialized,
+                startupError,
+                Modifier.weight(1f),
+                MainBodyCallbacks(
+                    onRetry = {
+                        startupError = null
+                        initialized = false
+                        startupAttempt += 1
+                    },
+                    onSeriesClick = { playingSeries = it },
+                ),
+            )
         }
     }
     if (showLogin) HongguoLoginDialog(store, store::dismissLoginForSession)
 }
+
+private data class MainBodyCallbacks(
+    val onRetry: () -> Unit,
+    val onSeriesClick: (SeriesItem) -> Unit,
+)
 
 private suspend fun initializeApp(
     store: AppStore,
@@ -117,12 +140,12 @@ private fun MainBody(
     initialized: Boolean,
     startupError: String?,
     modifier: Modifier,
-    onRetry: () -> Unit,
+    callbacks: MainBodyCallbacks,
 ) {
     when {
         !initialized && startupError == null -> StartupProgress(modifier)
-        startupError != null -> StartupFailure(startupError, modifier, onRetry)
-        selectedTab == 0 -> FeedScreen(store = store, modifier = modifier)
+        startupError != null -> StartupFailure(startupError, modifier, callbacks.onRetry)
+        selectedTab == 0 -> FeedScreen(store = store, onSeriesClick = callbacks.onSeriesClick, modifier = modifier)
         else -> PlaceholderTab(selectedTab, modifier)
     }
 }
