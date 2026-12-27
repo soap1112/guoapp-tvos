@@ -172,7 +172,12 @@ final class MetalLayer: CAMetalLayer {
 final class PlayerHostContainerView: UIView {
     override class var layerClass: AnyClass { MetalLayer.self }
 
-    var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
+    var metalLayer: CAMetalLayer {
+        guard let metal = layer as? CAMetalLayer else {
+            preconditionFailure("Expected CAMetalLayer")
+        }
+        return metal
+    }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -294,6 +299,9 @@ private struct PlayerScreen: View {
                         onToggleDanmaku: toggleDanmaku,
                         onPreviousEpisode: session.currentIndex > 0 ? {
                             session.playEpisode(at: session.currentIndex - 1)
+                        } : nil,
+                        onNextEpisode: session.currentIndex + 1 < episodes.count ? {
+                            session.playEpisode(at: session.currentIndex + 1)
                         } : nil,
                         onOpen: openSheet
                     )
