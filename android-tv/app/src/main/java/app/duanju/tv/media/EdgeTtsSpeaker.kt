@@ -183,12 +183,15 @@ class EdgeTtsSpeaker(
         while (true) {
             val first = data.readUnsignedByte()
             val opcode = first and 0x0f
-            var length = (first and 0x7f).toLong()
+            val second = data.readUnsignedByte()
+            var length = (second and 0x7f).toLong()
             if (length == 126L) length = data.readUnsignedShort().toLong()
             if (length == 127L) length = data.readLong()
+            val mask = if (second and 0x80 != 0) ByteArray(4).also(data::readFully) else null
             check(length in 0..(MAX_AUDIO_BYTES + 16 * 1024).toLong()) { "Invalid Edge TTS frame" }
             val frame = ByteArray(length.toInt())
             data.readFully(frame)
+            if (mask != null) frame.indices.forEach { index -> frame[index] = (frame[index].toInt() xor mask[index % 4].toInt()).toByte() }
             if (opcode == 8) error("Edge TTS websocket closed")
             if (opcode == 2 && frame.size > 2) {
                 val headerLength = ((frame[0].toInt() and 255) shl 8) or (frame[1].toInt() and 255)
@@ -292,7 +295,8 @@ class EdgeTtsSpeaker(
             mapOf(
                 "xiaoxiao" to Voice("zh-CN-XiaoxiaoNeural", "zh-CN"),
                 "yunxi" to Voice("zh-CN-YunxiNeural", "zh-CN"),
-                "hiugaai" to Voice("zh-HK-HiuGaaiNeural", "zh-HK"),
+                "hiugaai" to Voice("zh-HK-HiuMaanNeural", "zh-HK"),
+                "hiumaan" to Voice("zh-HK-HiuMaanNeural", "zh-HK"),
                 "hsiaochen" to Voice("zh-TW-HsiaoChenNeural", "zh-TW"),
                 "jenny" to Voice("en-US-JennyNeural", "en-US"),
             )

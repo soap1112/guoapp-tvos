@@ -1,7 +1,10 @@
 package app.duanju.tv.core
 
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
 data class Episode(
@@ -43,7 +46,7 @@ data class DramaDetail(
     companion object {
         fun fromJson(json: JsonObject): DramaDetail {
             val drama =
-                json["drama"]?.let { SeriesItem.fromJson(it as JsonObject) }
+                (json["drama"] as? JsonObject)?.let(SeriesItem::fromJson)
                     ?: SeriesItem.fromJson(JsonObject(emptyMap()))
             val episodes = json.objects("chapters").mapIndexed { index, row -> Episode.fromJson(row, index + 1) }
             return DramaDetail(drama, episodes, json.string("warning"))
@@ -70,13 +73,15 @@ data class PlaybackPlan(
         fun fromJson(json: JsonObject) =
             PlaybackPlan(
                 url = json.string("url"),
-                headers = json["headers"]?.let { (it as JsonObject).mapValues { entry -> entry.value.toString().trim('"') } } ?: emptyMap(),
+                headers =
+                    (json["headers"] as? JsonObject)?.mapValues { (_, value) -> (value as? JsonPrimitive)?.contentOrNull ?: "" }
+                        ?: emptyMap(),
                 quality = json.int("quality"),
                 qualities =
-                    json["qualities"]?.let {
-                        (it as kotlinx.serialization.json.JsonArray)
+                    (json["qualities"] as? JsonArray)?.let { values ->
+                        values
                             .mapNotNull { value ->
-                                value.toString().toIntOrNull()
+                                (value as? JsonPrimitive)?.contentOrNull?.toIntOrNull()
                             }.distinct()
                             .sortedDescending()
                     }

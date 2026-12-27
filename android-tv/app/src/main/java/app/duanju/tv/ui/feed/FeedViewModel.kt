@@ -45,7 +45,7 @@ class FeedViewModel : ViewModel() {
                     _uiState.value =
                         FeedUiState(
                             items = paging.items,
-                            hasMore = paging.pool != null,
+                            hasMore = paging.hasMore,
                         )
                 } catch (error: CancellationException) {
                     throw error
@@ -65,7 +65,9 @@ class FeedViewModel : ViewModel() {
                 try {
                     var nextPool = paging.pool
                     while (nextPool != null && !paging.hasMoreInPool) {
-                        paging = paging.advancePool()
+                        val next = paging.advancePool()
+                        if (next === paging) break
+                        paging = next
                         cursor = null
                         nextPool = paging.pool
                     }
@@ -77,7 +79,7 @@ class FeedViewModel : ViewModel() {
                     _uiState.value =
                         FeedUiState(
                             items = paging.items,
-                            hasMore = paging.pool != null,
+                            hasMore = paging.hasMore,
                         )
                 } catch (error: CancellationException) {
                     throw error

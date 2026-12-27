@@ -8,10 +8,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
+import java.util.concurrent.atomic.AtomicLong
 
 sealed class CoreError(
     message: String,
@@ -35,8 +36,11 @@ object CoreClient {
     val playbackDispatcher = Dispatchers.IO.limitedParallelism(1)
     val readDispatcher = Dispatchers.IO.limitedParallelism(4)
     private val json = Json
+    private val playbackSequence = AtomicLong()
     private val sequenceLock = Any()
     private val readSequences = mutableMapOf<String, Long>()
+
+    fun nextPlaybackSequence(): Long = playbackSequence.incrementAndGet()
 
     suspend fun call(
         payload: Map<String, Any?>,
@@ -83,16 +87,16 @@ object CoreClient {
         }
 
     private fun parseResponse(response: String): JsonObject {
-        val envelope = json.parseToJsonElement(response).jsonObject
-        val ok = envelope["ok"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() == true
+        val envelope = json.parseToJsonElement(response) as? JsonObject ?: JsonObject(emptyMap())
+        val ok = (envelope["ok"] as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull() == true
         if (!ok) {
-            val message = envelope["error"]?.jsonPrimitive?.content ?: "读取失败，请重试"
+            val message = (envelope["error"] as? JsonPrimitive)?.contentOrNull ?: "读取失败，请重试"
             if (CoreRoute.isCancellation(message)) throw CancellationException(message)
-            val code = envelope["code"]?.jsonPrimitive?.content.orEmpty()
+            val code = (envelope["code"] as? JsonPrimitive)?.contentOrNull.orEmpty()
             if (code.isNotEmpty()) throw CoreError.Coded(code, message)
             throw CoreError.Message(message)
         }
-        return envelope["data"]?.jsonObject ?: JsonObject(emptyMap())
+        return envelope["data"] as? JsonObject ?: JsonObject(emptyMap())
     }
 
     suspend fun ensureInitialized(dataDir: String) {

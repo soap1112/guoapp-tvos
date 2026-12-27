@@ -138,13 +138,12 @@ class MpvPlayerController(
             lastLogMessage = null
             updateState { PlayerState(isBuffering = true) }
             player.setPropertyDouble("speed", source.speed.toDouble())
-            val options =
-                buildList {
-                    add("start=${source.startSeconds}")
-                    add("http-header-fields=${source.headers.entries.joinToString(",") { "${it.key}: ${it.value}" }}")
-                    source.decryptionKey?.takeIf(String::isNotBlank)?.let { add("demuxer-lavf-o=decryption_key=$it") }
-                }
-            player.command("loadfile", source.url, "replace", "-1", options.joinToString(","))
+            player.setOptionString("start", source.startSeconds.toString())
+            player.setOptionString("http-header-fields", source.headers.entries.joinToString(",") { "${it.key}: ${it.value}" })
+            val lavfOptions = "allowed_extensions=ALL,protocol_whitelist=file,http,https,tcp,tls,crypto,data"
+            val decryptionKey = source.decryptionKey?.takeIf(String::isNotBlank)
+            player.setOptionString("demuxer-lavf-o", decryptionKey?.let { "$lavfOptions,decryption_key=$it" } ?: lavfOptions)
+            player.command("loadfile", source.url, "replace")
         }
 
     fun togglePause() =

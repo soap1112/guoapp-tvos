@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,31 +24,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-
-data class DanmakuLaneItem(
-    val id: String,
-    val text: String,
-    val lane: Int,
-    val createdAtMs: Long,
-)
-
-data class PlaybackUiState(
-    val series: SeriesItem? = null,
-    val episodes: List<Episode> = emptyList(),
-    val currentEpisodeIndex: Int = 0,
-    val isLoading: Boolean = false,
-    val isBuffering: Boolean = false,
-    val isPaused: Boolean = false,
-    val positionSec: Double = 0.0,
-    val durationSec: Double = 0.0,
-    val speed: Float = 1.0f,
-    val danmakuEnabled: Boolean = true,
-    val danmakuMaxLines: Int = 3,
-    val activeDanmakus: List<DanmakuLaneItem> = emptyList(),
-    val seekHint: String? = null,
-    val errorMessage: String? = null,
-)
+import java.util.concurrent.atomic.AtomicBoolean
 
 class PlaybackSession(
     private val store: AppStore,
@@ -56,6 +33,8 @@ class PlaybackSession(
     private val scope: CoroutineScope,
 ) {
     private val client = CorePlaybackClient()
+    private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val stopped = AtomicBoolean(false)
     private val scheduler = DanmakuScheduler(true)
     private val layout = DanmakuLayout(lanes = 3)
     private val mutableState = MutableStateFlow(PlaybackUiState())
@@ -68,11 +47,16 @@ class PlaybackSession(
     private var speed = 1.0f
     private var resumePosition = 0.0
     private var activeItems = emptyList<DanmakuLaneItem>()
+    private var playbackGeneration = 0L
 
     fun start(
         series: SeriesItem,
         initialEpisodeIndex: Int? = null,
     ) {
+        stopped.set(false)
+        val generation = ++playbackGeneration
+        monitorJob?.cancel()
+        danmakuJob?.cancel()
         this.series = series
         val history =
             store.watchHistory.value
@@ -94,17 +78,20 @@ class PlaybackSession(
                 danmakuMaxLines = danmakuLines,
             )
         playJob?.cancel()
-        playJob = scope.launch { loadEpisodes(series, index) }
+        playJob = scope.launch { loadEpisodes(series, index, generation) }
     }
 
     fun playEpisode(index: Int) {
         val state = mutableState.value
         val selected = state.episodes.getOrNull(index) ?: return
         if (state.series == null) return
+        val generation = ++playbackGeneration
+        monitorJob?.cancel()
+        danmakuJob?.cancel()
         saveAndReport(state)
         resumePosition = 0.0
         playJob?.cancel()
-        playJob = scope.launch { resolveAndPlay(state.series, state.episodes, index, selected, 0.0) }
+        playJob = scope.launch { resolveAndPlay(state.series, state.episodes, index, selected, 0.0, generation) }
     }
 
     fun togglePause() {
@@ -157,34 +144,55 @@ class PlaybackSession(
         val state = mutableState.value
         val episode = state.episodes.getOrNull(state.currentEpisodeIndex) ?: return
         val currentSeries = state.series ?: return
+        val generation = ++playbackGeneration
+        monitorJob?.cancel()
+        danmakuJob?.cancel()
         playJob?.cancel()
-        playJob = scope.launch { resolveAndPlay(currentSeries, state.episodes, state.currentEpisodeIndex, episode, state.positionSec) }
+        playJob =
+            scope.launch {
+                resolveAndPlay(
+                    currentSeries,
+                    state.episodes,
+                    state.currentEpisodeIndex,
+                    episode,
+                    state.positionSec,
+                    generation,
+                )
+            }
     }
 
     fun stop() {
+        if (!stopped.compareAndSet(false, true)) return
+        playbackGeneration++
         saveAndReport(mutableState.value)
         playJob?.cancel()
         monitorJob?.cancel()
         danmakuJob?.cancel()
         val session = plan?.session.orEmpty()
         plan = null
-        scope.launch { runCatching { client.release(session) } }
         controller.stop()
+        cleanupScope.launch {
+            runCatching { client.release(session) }
+            controller.release()
+        }
         mutableState.value = PlaybackUiState()
     }
 
     private suspend fun loadEpisodes(
         currentSeries: SeriesItem,
         index: Int,
+        generation: Long,
     ) {
         try {
             val detail = client.detail(currentSeries)
+            if (generation != playbackGeneration) return
             if (detail.episodes.isEmpty()) error(detail.warning.ifEmpty { "没有可播放的剧集" })
             val selected = index.coerceIn(0, detail.episodes.lastIndex)
             mutableState.value = mutableState.value.copy(series = detail.drama, episodes = detail.episodes)
-            resolveAndPlay(detail.drama, detail.episodes, selected, detail.episodes[selected], resumePosition)
+            resolveAndPlay(detail.drama, detail.episodes, selected, detail.episodes[selected], resumePosition, generation)
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
+            if (generation != playbackGeneration) return
             mutableState.value = mutableState.value.copy(isLoading = false, errorMessage = error.message ?: "加载剧集失败")
         }
     }
@@ -195,14 +203,17 @@ class PlaybackSession(
         index: Int,
         episode: Episode,
         startSeconds: Double,
+        generation: Long,
     ) {
         mutableState.value = mutableState.value.copy(isLoading = true, errorMessage = null, currentEpisodeIndex = index)
         try {
             val resolved = client.resolve(currentSeries, episode)
-            startPlan(resolved, startSeconds)
+            if (generation != playbackGeneration) return
+            startPlan(resolved, startSeconds, generation)
             mutableState.value = mutableState.value.copy(episodes = episodes, currentEpisodeIndex = index, isLoading = false)
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
+            if (generation != playbackGeneration) return
             mutableState.value = mutableState.value.copy(isLoading = false, errorMessage = error.message ?: "解析播放地址失败")
         }
     }
@@ -210,6 +221,7 @@ class PlaybackSession(
     private suspend fun startPlan(
         initial: PlaybackPlan,
         startSeconds: Double,
+        generation: Long,
     ) {
         var next = initial
         scheduler.reset()
@@ -217,29 +229,32 @@ class PlaybackSession(
         activeItems = emptyList()
         while (true) {
             try {
+                if (generation != playbackGeneration) return
                 plan = next
                 controller.play(PlaybackSource(next.url, next.headers, next.decryptionKey, startSeconds, speed))
-                beginWorkers()
+                beginWorkers(generation)
                 return
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
                 if (next.local) runCatching { client.reviveGateway() }
                 if (!next.hasAlternative) throw error
                 next = client.fallback(next)
+                if (generation != playbackGeneration) return
             }
         }
     }
 
-    private fun beginWorkers() {
+    private fun beginWorkers(generation: Long) {
+        if (generation != playbackGeneration) return
         monitorJob?.cancel()
         danmakuJob?.cancel()
-        monitorJob = scope.launch { monitorPlayer() }
-        danmakuJob = scope.launch { runDanmaku() }
+        monitorJob = scope.launch { monitorPlayer(generation) }
+        danmakuJob = scope.launch { runDanmaku(generation) }
     }
 
-    private suspend fun monitorPlayer() {
+    private suspend fun monitorPlayer(generation: Long) {
         var endedId = controller.state.value.endedEventId
-        while (currentCoroutineContext().isActive) {
+        while (currentCoroutineContext().isActive && generation == playbackGeneration) {
             val player = controller.state.value
             mutableState.value =
                 mutableState.value.copy(
@@ -250,7 +265,7 @@ class PlaybackSession(
                     errorMessage = player.lastError,
                 )
             if (player.lastError != null) {
-                retryAlternative()
+                retryAlternative(generation)
                 return
             }
             if (player.endedEventId != endedId) {
@@ -262,13 +277,16 @@ class PlaybackSession(
         }
     }
 
-    private suspend fun retryAlternative() {
+    private suspend fun retryAlternative(generation: Long) {
         val current = plan ?: return
         try {
             if (current.local) client.reviveGateway()
-            if (current.hasAlternative) startPlan(client.fallback(current), mutableState.value.positionSec)
+            if (current.hasAlternative && generation == playbackGeneration) {
+                startPlan(client.fallback(current), mutableState.value.positionSec, generation)
+            }
         } catch (error: Throwable) {
             if (error is CancellationException) throw error
+            if (generation != playbackGeneration) return
             mutableState.value = mutableState.value.copy(errorMessage = error.message ?: "线路切换失败")
         }
     }
@@ -282,11 +300,11 @@ class PlaybackSession(
         }
     }
 
-    private suspend fun runDanmaku() {
+    private suspend fun runDanmaku(generation: Long) {
         var pageStart: Int? = null
         var pageNext: Int? = null
         var items = emptyList<DanmakuItem>()
-        while (currentCoroutineContext().isActive) {
+        while (currentCoroutineContext().isActive && generation == playbackGeneration) {
             val positionMs = (controller.state.value.positionSec * 1000).toInt()
             if (scheduler.needsPage(positionMs, pageStart, pageNext)) {
                 val currentPlan = plan
@@ -325,40 +343,6 @@ class PlaybackSession(
     }
 
     private fun saveAndReport(state: PlaybackUiState) {
-        val currentSeries = state.series ?: return
-        val episode = state.episodes.getOrNull(state.currentEpisodeIndex) ?: return
-        val position = state.positionSec
-        val duration = state.durationSec
-        store.recordLocalProgress(
-            WatchRecord(
-                series = currentSeries,
-                episode = episode.number,
-                episodeTitle = episode.title,
-                position = position,
-                duration = duration,
-                updatedAt = System.currentTimeMillis(),
-            ),
-        )
-        scope.launch {
-            if (!PlaybackRules.shouldReportProgress(currentSeries.id, System.currentTimeMillis())) return@launch
-            val account = store.account.value ?: return@launch
-            val request =
-                ProgressReportRequest(
-                    currentSeries.bookId,
-                    episode.id,
-                    episode.number,
-                    (position * 1000).toInt(),
-                    (duration * 1000).toInt(),
-                    currentSeries.episodeCount,
-                )
-            try {
-                withContext(Dispatchers.IO) { store.loginClient().hongguoReportProgress(account, request) }
-            } catch (error: Throwable) {
-                if (error is CancellationException) throw error
-                if (error.message?.contains(PlaybackRules.reportCircuitCode) == true) {
-                    PlaybackRules.tripReportCircuit(PlaybackRules.reportCircuitCode, System.currentTimeMillis())
-                }
-            }
-        }
+        saveAndReportPlaybackProgress(store, cleanupScope, state)
     }
 }

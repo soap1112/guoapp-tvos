@@ -1,12 +1,8 @@
 package app.duanju.tv.core
 
-import java.util.concurrent.atomic.AtomicInteger
-
 class CorePlaybackClient(
     private val core: CoreClient = CoreClient,
 ) {
-    private val playbackSequence = AtomicInteger()
-
     suspend fun detail(series: SeriesItem): DramaDetail =
         DramaDetail.fromJson(core.call(mapOf("action" to "detail", "drama" to series.toRequestJson())))
 
@@ -23,14 +19,14 @@ class CorePlaybackClient(
                     "chapter" to episode.requestJson(),
                     "index" to episode.number,
                     "quality" to quality,
-                    "sequence" to playbackSequence.incrementAndGet(),
+                    "sequence" to core.nextPlaybackSequence(),
                 ),
             ),
         )
 
     suspend fun fallback(plan: PlaybackPlan): PlaybackPlan =
         PlaybackPlan.fromJson(
-            core.call(mapOf("action" to "fallback", "session" to plan.session, "sequence" to playbackSequence.incrementAndGet())),
+            core.call(mapOf("action" to "fallback", "session" to plan.session, "sequence" to core.nextPlaybackSequence())),
         )
 
     suspend fun danmaku(
@@ -50,7 +46,7 @@ class CorePlaybackClient(
     }
 
     suspend fun cancelPlayback() {
-        core.call(mapOf("action" to "cancelPlayback", "sequence" to playbackSequence.incrementAndGet()))
+        core.call(mapOf("action" to "cancelPlayback", "sequence" to core.nextPlaybackSequence()))
     }
 
     fun reviveGateway(): String = DuanjuBridge.reviveStream()

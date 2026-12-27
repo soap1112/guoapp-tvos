@@ -1,10 +1,9 @@
 package app.duanju.tv.core
 
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 data class SeriesItem(
     val id: String,
@@ -39,7 +38,7 @@ data class SeriesItem(
                 category = json.string("category"),
                 onlineDate = json.string("onlineDate"),
                 producer = json.string("producer"),
-                tags = json["tags"]?.jsonArray?.map { it.jsonPrimitive.contentOrNull ?: "" } ?: emptyList(),
+                tags = (json["tags"] as? JsonArray)?.map { (it as? JsonPrimitive)?.contentOrNull ?: "" } ?: emptyList(),
                 releaseStatus = json.string("releaseStatus"),
             )
     }
@@ -98,10 +97,10 @@ data class WatchRecord(
     val episodeKey: String get() = "${series.id}#$episode"
 }
 
-internal fun JsonObject.string(key: String): String = this[key]?.jsonPrimitive?.contentOrNull ?: ""
+internal fun JsonObject.string(key: String): String = (this[key] as? JsonPrimitive)?.contentOrNull ?: ""
 
-internal fun JsonObject.int(key: String): Int = this[key]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+internal fun JsonObject.int(key: String): Int = string(key).toIntOrNull() ?: 0
 
-internal fun JsonObject.boolean(key: String): Boolean = this[key]?.jsonPrimitive?.contentOrNull?.toBooleanStrictOrNull() ?: false
+internal fun JsonObject.boolean(key: String): Boolean = string(key).toBooleanStrictOrNull() ?: false
 
-internal fun JsonObject.objects(key: String): List<JsonObject> = this[key]?.jsonArray?.map { it.jsonObject } ?: emptyList()
+internal fun JsonObject.objects(key: String): List<JsonObject> = (this[key] as? JsonArray)?.mapNotNull { it as? JsonObject } ?: emptyList()

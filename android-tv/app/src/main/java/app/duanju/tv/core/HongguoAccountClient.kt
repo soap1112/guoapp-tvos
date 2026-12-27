@@ -1,8 +1,8 @@
 package app.duanju.tv.core
 
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 data class HongguoQrSession(
     val token: String,
@@ -35,7 +35,7 @@ data class HongguoQrPollResult(
                     "confirmed" -> Status.CONFIRMED
                     else -> Status.PENDING
                 }
-            val account = data["account"]?.jsonObject?.let(HongguoAccount::fromJson)
+            val account = (data["account"] as? JsonObject)?.let(HongguoAccount::fromJson)
             return HongguoQrPollResult(status, account)
         }
     }
@@ -121,4 +121,4 @@ class HongguoAccountClient(
     private fun accountPayload(account: HongguoAccount): MutableMap<String, Any?> = account.toAuthPayload().toMutableMap()
 }
 
-private fun JsonObject.long(key: String): Long = this[key]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L
+private fun JsonObject.long(key: String): Long = (this[key] as? JsonPrimitive)?.contentOrNull?.toLongOrNull() ?: 0L

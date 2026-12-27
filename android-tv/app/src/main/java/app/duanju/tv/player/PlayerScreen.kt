@@ -58,7 +58,7 @@ fun PlayerScreen(
     var episodePicker by remember { mutableStateOf(false) }
     LaunchedEffect(session, series, initialEpisodeIndex) { session.start(series, initialEpisodeIndex) }
     DisposableEffect(session) {
-        onDispose { controller.release() }
+        onDispose { session.stop() }
     }
     BackHandler {
         session.stop()

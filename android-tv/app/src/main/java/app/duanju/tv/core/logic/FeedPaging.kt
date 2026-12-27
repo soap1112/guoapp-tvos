@@ -20,6 +20,7 @@ object FeedPaging {
         val emptyBatches: Int = 0,
     ) {
         val pool: String? get() = pools.getOrNull(poolIndex)
+        val hasMore: Boolean get() = hasMoreInPool || poolIndex + 1 < pools.size
 
         fun accept(page: RecommendationPage): State {
             val merged = merge(items, page.items, SeriesItem::id)
