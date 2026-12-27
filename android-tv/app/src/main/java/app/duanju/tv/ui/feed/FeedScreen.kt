@@ -20,6 +20,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,6 +37,7 @@ fun FeedScreen(
     onSeriesClick: (SeriesItem) -> Unit,
     modifier: Modifier = Modifier,
     feedViewModel: FeedViewModel = viewModel(),
+    onSeriesFocused: ((SeriesItem) -> Unit)? = null,
 ) {
     val state by feedViewModel.uiState.collectAsState()
     val account by store.account.collectAsState()
@@ -77,7 +79,7 @@ fun FeedScreen(
                     verticalArrangement = Arrangement.spacedBy(28.dp),
                 ) {
                     itemsIndexed(state.items, key = { _, item -> item.id }) { index, item ->
-                        PosterCard(item) {
+                        PosterCard(item, Modifier.onFocusChanged { if (it.hasFocus) onSeriesFocused?.invoke(item) }) {
                             onSeriesClick(item)
                         }
                         androidx.compose.runtime.LaunchedEffect(index, state.items.size) {

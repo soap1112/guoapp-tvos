@@ -7,6 +7,7 @@ import app.duanju.tv.core.Episode
 import app.duanju.tv.core.PlaybackPlan
 import app.duanju.tv.core.ProgressReportRequest
 import app.duanju.tv.core.SeriesItem
+import app.duanju.tv.core.UserSettings
 import app.duanju.tv.core.WatchRecord
 import app.duanju.tv.core.logic.DanmakuLayout
 import app.duanju.tv.core.logic.DanmakuScheduler
@@ -50,6 +51,7 @@ data class PlaybackUiState(
 
 class PlaybackSession(
     private val store: AppStore,
+    private val settings: UserSettings,
     val controller: MpvPlayerController,
     private val scope: CoroutineScope,
 ) {
@@ -78,7 +80,19 @@ class PlaybackSession(
                 .maxByOrNull(WatchRecord::updatedAt)
         val index = initialEpisodeIndex ?: history?.episode?.minus(1) ?: 0
         resumePosition = if (initialEpisodeIndex == null) history?.position ?: 0.0 else 0.0
-        mutableState.value = PlaybackUiState(series = series, isLoading = true)
+        speed = settings.playbackSpeed.value
+        val danmakuEnabled = settings.danmakuEnabled.value
+        val danmakuLines = settings.danmakuLines.value
+        scheduler.setEnabled(danmakuEnabled)
+        layout.setLanes(danmakuLines)
+        mutableState.value =
+            PlaybackUiState(
+                series = series,
+                isLoading = true,
+                speed = speed,
+                danmakuEnabled = danmakuEnabled,
+                danmakuMaxLines = danmakuLines,
+            )
         playJob?.cancel()
         playJob = scope.launch { loadEpisodes(series, index) }
     }

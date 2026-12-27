@@ -38,22 +38,25 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import app.duanju.tv.core.AppStore
 import app.duanju.tv.core.SeriesItem
+import app.duanju.tv.core.UserSettings
 import app.duanju.tv.core.logic.PlaybackRules
 import android.view.KeyEvent as AndroidKeyEvent
 
 @Composable
 fun PlayerScreen(
     store: AppStore,
+    settings: UserSettings,
     series: SeriesItem,
+    initialEpisodeIndex: Int? = null,
     onExit: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val controller = remember(context) { MpvPlayerController(context) }
-    val session = remember(store, controller, scope) { PlaybackSession(store, controller, scope) }
+    val session = remember(store, settings, controller, scope) { PlaybackSession(store, settings, controller, scope) }
     val state by session.uiState.collectAsState()
     var episodePicker by remember { mutableStateOf(false) }
-    LaunchedEffect(session) { session.start(series) }
+    LaunchedEffect(session, series, initialEpisodeIndex) { session.start(series, initialEpisodeIndex) }
     DisposableEffect(session) {
         onDispose { controller.release() }
     }
