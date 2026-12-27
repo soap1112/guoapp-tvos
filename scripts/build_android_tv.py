@@ -31,15 +31,25 @@ def build(options):
         cwd=ROOT / 'android-tv',
     )
 
-    source = ROOT / 'android-tv' / 'app' / 'build' / 'outputs' / 'apk' / 'debug' / 'app-debug.apk'
-    if not source.is_file():
-        raise SystemExit(f'未生成 Android TV APK：{source}')
-    destination = ROOT / 'dist' / 'android-tv' / 'guoapp-android-tv-debug.apk'
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(source, destination)
-    size_mib = destination.stat().st_size / (1024 * 1024)
-    print(f'APK: {destination}')
-    print(f'Size: {size_mib:.2f} MiB ({destination.stat().st_size:,} bytes)')
+    output_dir = ROOT / 'android-tv' / 'app' / 'build' / 'outputs' / 'apk' / 'debug'
+    destination_dir = ROOT / 'dist' / 'android-tv'
+    destination_dir.mkdir(parents=True, exist_ok=True)
+    apk_names = (
+        ('app-arm64-v8a-debug.apk', 'guoapp-android-tv-arm64-v8a-debug.apk'),
+        ('app-armeabi-v7a-debug.apk', 'guoapp-android-tv-armeabi-v7a-debug.apk'),
+    )
+    for source_name, destination_name in apk_names:
+        source = output_dir / source_name
+        if not source.is_file():
+            raise SystemExit(f'未生成 Android TV APK：{source}')
+        destination = destination_dir / destination_name
+        shutil.copy2(source, destination)
+        size_bytes = destination.stat().st_size
+        print(f'APK: {destination}')
+        print(f'Size: {size_bytes / (1024 * 1024):.2f} MiB ({size_bytes:,} bytes)')
+
+    universal_apk = destination_dir / 'guoapp-android-tv-debug.apk'
+    universal_apk.unlink(missing_ok=True)
 
 
 def main():
