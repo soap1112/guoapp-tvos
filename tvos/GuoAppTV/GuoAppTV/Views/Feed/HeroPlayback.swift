@@ -286,38 +286,11 @@ final class HeroSlot {
     /// 也避免在播放器自己改状态的途中同步重入会话。
     private func bind(_ session: PlaybackSession) {
         let controller = session.controller
-        controller.$progress
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] value in self?.progressed(value) }
-            .store(in: &subscriptions)
-        controller.$endedToken
-            .dropFirst()
-            .removeDuplicates()
-            .filter { $0 > 0 }
-            .receive(on: DispatchQueue.main)
-            .sink { [weak session] _ in session?.handleEnded() }
-            .store(in: &subscriptions)
-        controller.$failedToken
-            .dropFirst()
-            .removeDuplicates()
-            .filter { $0 > 0 }
-            .receive(on: DispatchQueue.main)
-            .sink { [weak session] _ in
-                Task { await session?.handleFailed() }
-            }
-            .store(in: &subscriptions)
         controller.objectWillChange
             .merge(with: session.objectWillChange)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refreshStatus() }
             .store(in: &subscriptions)
-    }
-
-    private func progressed(_ progress: PlaybackProgress) {
-        guard let session else { return }
-        // 交给会话：预取下一集等照常（存进度被 saveGate 挡掉）。
-        session.handleProgress(position: progress.position, duration: progress.duration)
     }
 
     private func refreshStatus() {
