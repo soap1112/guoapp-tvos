@@ -9,8 +9,13 @@ import SwiftUI
 
 // MARK: - 焦点与弹窗
 
+struct PlaybackProgress: Equatable, Sendable {
+    var position: Double
+    var duration: Double
+}
+
 enum PlayerFocus: Hashable {
-    case surface, scrubber, speed, danmaku, episodes
+    case surface, scrubber, playPause, speed, danmaku, previousEpisode, nextEpisode, episodes
 }
 
 enum PlayerSheet: String, Identifiable {
@@ -30,7 +35,7 @@ final class PlayerControlsState: ObservableObject {
     private var hideTask: Task<Void, Never>?
 
     func show(autoHide: Bool) {
-        visible = true
+        if !visible { visible = true }
         hideTask?.cancel()
         hideTask = nil
         guard autoHide else { return }
@@ -44,8 +49,15 @@ final class PlayerControlsState: ObservableObject {
     func hide() {
         hideTask?.cancel()
         hideTask = nil
-        visible = false
+        if visible { visible = false }
     }
+}
+
+/// 高频进度与缓冲网速：拆出独立 ObservableObject，避免每秒更新触发整棵 PlayerView 重绘。
+@MainActor
+final class PlaybackProgressModel: ObservableObject {
+    @Published var progress = PlaybackProgress(position: 0, duration: 0)
+    @Published var cacheSpeedBytesPerSec: Int64 = 0
 }
 
 // MARK: - 控件浮层
@@ -53,7 +65,8 @@ final class PlayerControlsState: ObservableObject {
 struct PlayerControlsOverlay: View {
     let title: String
     let subtitle: String
-    let progress: PlaybackProgress
+    @ObservedObject var progressModel: PlaybackProgressModel
+    let seekHint: String?
     let isPaused: Bool
     let speed: Double
     let danmakuOn: Bool
@@ -62,11 +75,26 @@ struct PlayerControlsOverlay: View {
     let onSeek: (Double) -> Void
     let onTogglePause: () -> Void
     let onToggleDanmaku: () -> Void
+    let onPreviousEpisode: (() -> Void)?
+    let onNextEpisode: (() -> Void)?
     let onOpen: (PlayerSheet) -> Void
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var progress: PlaybackProgress { progressModel.progress }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
             Spacer(minLength: 0)
+            if let seekHint {
+                Text(seekHint)
+                    .font(.system(size: 42, weight: .bold, design: .rounded).monospacedDigit())
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 14)
+                    .background(.black.opacity(0.68), in: Capsule())
+                    .transition(.opacity)
+                    .frame(maxWidth: .infinity, alignment: .center)
+            }
             HStack(alignment: .bottom, spacing: 40) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(title)
@@ -77,25 +105,67 @@ struct PlayerControlsOverlay: View {
                         .foregroundColor(TVTheme.textSecondary)
                 }
                 Spacer(minLength: 0)
-                HStack(spacing: 18) {
-                    PlayerControlButton(icon: "speedometer", title: "倍速 " + String(format: "%.2fx", speed)) {
+                HStack(spacing: 16) {
+                    PlayerControlButton(
+                        icon: isPaused ? "play.fill" : "pause.fill",
+                        title: isPaused ? "继续" : "暂停",
+                        isFocused: focus.wrappedValue == .playPause,
+                        action: onTogglePause
+                    )
+                    .focused(focus, equals: .playPause)
+                    .accessibilityIdentifier("player.playPause")
+                    PlayerControlButton(
+                        icon: "speedometer",
+                        title: speedLabel,
+                        isFocused: focus.wrappedValue == .speed
+                    ) {
                         onOpen(.speed)
                     }
                     .focused(focus, equals: .speed)
+                    .accessibilityIdentifier("player.speed")
                     PlayerControlButton(
                         icon: danmakuOn ? "text.bubble.fill" : "text.bubble",
                         title: danmakuOn ? "弹幕 开" : "弹幕 关",
+                        dimmed: !danmakuOn,
+                        isFocused: focus.wrappedValue == .danmaku,
                         action: onToggleDanmaku
                     )
                     .focused(focus, equals: .danmaku)
+                    .accessibilityIdentifier("player.danmaku")
+                    if let onPreviousEpisode {
+                        PlayerControlButton(
+                            icon: "backward.end.fill",
+                            title: "上一集",
+                            isFocused: focus.wrappedValue == .previousEpisode,
+                            action: onPreviousEpisode
+                        )
+                        .focused(focus, equals: .previousEpisode)
+                        .accessibilityIdentifier("player.prevEpisode")
+                    }
+                    if let onNextEpisode {
+                        PlayerControlButton(
+                            icon: "forward.end.fill",
+                            title: "下一集",
+                            isFocused: focus.wrappedValue == .nextEpisode,
+                            action: onNextEpisode
+                        )
+                        .focused(focus, equals: .nextEpisode)
+                        .accessibilityIdentifier("player.nextEpisode")
+                    }
                     if showsEpisodes {
-                        PlayerControlButton(icon: "list.number", title: "选集") {
+                        PlayerControlButton(
+                            icon: "list.number",
+                            title: "选集",
+                            isFocused: focus.wrappedValue == .episodes
+                        ) {
                             onOpen(.episodes)
                         }
                         .focused(focus, equals: .episodes)
+                        .accessibilityIdentifier("player.episodes")
                     }
                 }
                 .focusSection()
+                .layoutPriority(1)
             }
             PlayerScrubber(fraction: fraction, focused: focus.wrappedValue == .scrubber)
                 .focusable()
@@ -104,7 +174,8 @@ struct PlayerControlsOverlay: View {
                     switch direction {
                     case .left: onSeek(-10)
                     case .right: onSeek(10)
-                    default: break // ↑ ↓ 交给焦点引擎在按钮行与进度条间移动
+                    case .up: focus.wrappedValue = .speed
+                    default: break
                     }
                 }
                 .onTapGesture { onTogglePause() }
@@ -122,11 +193,25 @@ struct PlayerControlsOverlay: View {
         .padding(.bottom, 60)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .background(alignment: .bottom) {
-            LinearGradient(colors: [.black.opacity(0.88), .black.opacity(0)], startPoint: .bottom, endPoint: .top)
-                .frame(height: 460)
-                .allowsHitTesting(false)
+            LinearGradient(
+                colors: [.black.opacity(0.82), .black.opacity(0.32), .clear],
+                startPoint: .bottom,
+                endPoint: .top
+            )
+            .frame(height: 360)
+            .allowsHitTesting(false)
         }
         .ignoresSafeArea()
+        .animation(reduceMotion ? nil : TVTheme.feedbackAnimation, value: seekHint)
+    }
+
+    private var speedLabel: String {
+        let rounded = (speed * 100).rounded() / 100
+        if rounded.truncatingRemainder(dividingBy: 1) == 0 {
+            return "\(Int(rounded))x"
+        }
+        let text = String(format: "%.2f", rounded)
+        return (text.hasSuffix("0") ? String(text.dropLast()) : text) + "x"
     }
 
     private var fraction: Double {
@@ -138,6 +223,7 @@ struct PlayerControlsOverlay: View {
 private struct PlayerScrubber: View {
     let fraction: Double
     let focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         GeometryReader { geometry in
@@ -157,34 +243,38 @@ private struct PlayerScrubber: View {
             }
             .frame(height: barHeight)
             .frame(maxHeight: .infinity)
-            .animation(TVTheme.focusAnimation, value: focused)
+            .animation(reduceMotion ? nil : TVTheme.focusAnimation, value: focused)
         }
         .frame(height: 30)
     }
 }
 
 /// 按钮行里的胶囊按钮：焦点态白底黑字（与应用内 TVChip 一致）。
+/// 焦点态由外部 `PlayerFocus` 单一驱动，避免内外双重 `@FocusState` 不同步或引发瞬态 nil。
 private struct PlayerControlButton: View {
     let icon: String
     let title: String
+    var dimmed = false
+    let isFocused: Bool
     let action: () -> Void
 
-    @FocusState private var focused: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             Label(title, systemImage: icon)
                 .font(.system(size: TVTheme.TextSize.body, weight: .medium))
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 26)
                 .padding(.vertical, 14)
-                .foregroundColor(focused ? TVTheme.ink : TVTheme.textPrimary)
-                .background(Capsule().fill(focused ? TVTheme.textPrimary : TVTheme.surfaceBright))
+                .foregroundColor(isFocused ? TVTheme.ink : (dimmed ? TVTheme.textSecondary : TVTheme.textPrimary))
+                .background(Capsule().fill(isFocused ? TVTheme.textPrimary : (dimmed ? TVTheme.surface : TVTheme.surfaceBright)))
         }
         .buttonStyle(TVPressButtonStyle())
-        .focused($focused)
-        .scaleEffect(focused ? TVTheme.buttonScale : 1)
-        .shadow(color: .black.opacity(focused ? 0.5 : 0), radius: focused ? 20 : 0, y: focused ? 16 : 0)
-        .animation(TVTheme.focusAnimation, value: focused)
+        .scaleEffect(isFocused && !reduceMotion ? TVTheme.buttonScale : 1)
+        .shadow(color: .black.opacity(isFocused ? 0.5 : 0), radius: isFocused ? 20 : 0, y: isFocused ? 16 : 0)
+        .animation(reduceMotion ? nil : TVTheme.focusAnimation, value: isFocused)
     }
 }
 
@@ -216,5 +306,28 @@ struct PlayerEpisodeSheet: View {
         }
         .padding(48)
         .frame(width: 1500, height: 820)
+    }
+}
+
+struct PlayerBufferingOverlay: View {
+    @ObservedObject var progressModel: PlaybackProgressModel
+
+    var body: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+            if let speedText = Self.formatSpeed(progressModel.cacheSpeedBytesPerSec) {
+                Text(speedText)
+                    .font(.system(size: TVTheme.TextSize.caption, weight: .medium).monospacedDigit())
+                    .foregroundColor(TVTheme.textSecondary)
+            }
+        }
+    }
+
+    private static func formatSpeed(_ bytesPerSec: Int64) -> String? {
+        guard bytesPerSec > 0 else { return nil }
+        if bytesPerSec >= 1_048_576 {
+            return String(format: "%.1f MB/s", Double(bytesPerSec) / 1_048_576)
+        }
+        return "\(max(1, bytesPerSec / 1024)) KB/s"
     }
 }

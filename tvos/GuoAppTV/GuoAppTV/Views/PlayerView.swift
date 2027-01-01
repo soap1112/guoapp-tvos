@@ -2,43 +2,60 @@ import Libmpv
 import QuartzCore
 import SwiftUI
 import UIKit
-
-// MARK: - 弹幕浮层
-
-/// 透明浮层，加到播放容器视图上。
-/// 弹幕从右向左同一速度飘过，分 6 行；放哪一行、什么时候放、要不要放由 DanmakuLayout 决定：
-/// 前一条整条进屏后这一行才放下一条，不会叠在一起，一下子来太多时多出来的最多等 2 秒、等不到就不发；
-/// 同一句话屏上最多一条。很长的弹幕截到 1200 pt（末尾「…」），免得一条占住一行二十几秒。
 final class DanmakuOverlayView: UIView {
     private static let font = UIFont.systemFont(ofSize: 30, weight: .semibold)
     private static let maxLabelWidth: CGFloat = 1200
     private static let laneHeight: CGFloat = 44
     private static let topInset: CGFloat = 20
 
-    private var layout = DanmakuLayout()
-    /// 有弹幕在排队时，等到有行空出来再放。
+    private static let defaultMaxLines = 6
+
+    private static var configuredMaxLines: Int {
+        let saved = UserDefaults.standard.object(forKey: "danmakuMaxLines") as? Int
+        return max(1, saved ?? defaultMaxLines)
+    }
+
+    private let configuredMaxLines = DanmakuOverlayView.configuredMaxLines
+    private var layout = DanmakuLayout(lanes: DanmakuOverlayView.configuredMaxLines)
     private var wakeTask: Task<Void, Never>?
+    private var isPaused = false, pauseStartedAt: CFTimeInterval = 0, pausedDuration: CFTimeInterval = 0
+    private var labelPool: [UILabel] = []
 
     func clear() {
-        wakeTask?.cancel()
-        wakeTask = nil
-        layout.clear()
-        subviews.forEach { $0.removeFromSuperview() }
+        wakeTask?.cancel(); wakeTask = nil; layout.clear()
+        subviews.compactMap { $0 as? UILabel }.forEach { recycle($0) }
+    }
+
+    func setPaused(_ paused: Bool) {
+        guard paused != isPaused else { return }
+        isPaused = paused
+        wakeTask?.cancel(); wakeTask = nil
+        if paused {
+            pauseStartedAt = CACurrentMediaTime()
+            layer.speed = 0; layer.timeOffset = layer.convertTime(pauseStartedAt, from: nil)
+        } else {
+            let pausedTime = layer.timeOffset
+            layer.speed = 1; layer.timeOffset = 0; layer.beginTime = 0
+            layer.beginTime = layer.convertTime(CACurrentMediaTime(), from: nil) - pausedTime
+            pausedDuration += CACurrentMediaTime() - pauseStartedAt
+            scheduleWake()
+        }
     }
 
     func emit(texts: [String]) {
-        guard bounds.width > 0, !texts.isEmpty else { return }
-        let comments = texts.map { text in
-            let measured = ceil((text as NSString).size(withAttributes: [.font: Self.font]).width)
-            return (text: text, width: Double(min(measured, Self.maxLabelWidth)))
-        }
+        guard !isPaused, bounds.width > 0, !texts.isEmpty else { return }
+        layout.setLanes(configuredMaxLines)
         layout.screenWidth = Double(bounds.width)
-        show(layout.submit(comments, now: CACurrentMediaTime()))
+        let placements = layout.submit(texts, now: logicalTime, text: { $0 }) { text in
+            let measured = ceil((text as NSString).size(withAttributes: [.font: Self.font]).width)
+            return Double(min(measured, Self.maxLabelWidth))
+        }
+        show(placements)
     }
 
     private func show(_ placements: [DanmakuLayout.Placement]) {
         for placement in placements {
-            let label = UILabel()
+            let label = labelPool.popLast() ?? UILabel()
             label.text = placement.text
             label.font = Self.font
             label.textColor = .white
@@ -52,30 +69,34 @@ final class DanmakuOverlayView: UIView {
             let duration = layout.duration(width: placement.width)
             UIView.animate(withDuration: duration, delay: 0, options: .curveLinear) {
                 label.frame.origin.x = -width
-            } completion: { _ in
-                label.removeFromSuperview()
+            } completion: { [weak self] finished in
+                if finished { self?.recycle(label) }
             }
         }
         scheduleWake()
     }
 
     private func scheduleWake() {
-        wakeTask?.cancel()
-        wakeTask = nil
-        guard let wake = layout.nextWake else { return }
-        let delay = max(0.05, wake - CACurrentMediaTime())
+        wakeTask?.cancel(); wakeTask = nil
+        guard !isPaused, let wake = layout.nextWake else { return }
+        let delay = max(0.05, wake - logicalTime)
         wakeTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, let self else { return }
-            self.show(self.layout.drain(now: CACurrentMediaTime()))
+            self.show(self.layout.drain(now: self.logicalTime))
         }
+    }
+
+    private var logicalTime: CFTimeInterval { CACurrentMediaTime() - pausedDuration }
+
+    private func recycle(_ label: UILabel) {
+        label.layer.removeAllAnimations()
+        label.removeFromSuperview()
+        label.text = nil
+        if labelPool.count < 32, !labelPool.contains(where: { $0 === label }) { labelPool.append(label) }
     }
 }
 
-// MARK: - 弹幕拉取
-
-/// 按播放进度拉取弹幕页并在时间到达时投递到浮层；开关、拉取时机与投递窗口见 DanmakuScheduler。
-/// 核心返回一页弹幕（`nextMs` 为下一页起点），与 Dart 侧 DanmakuPage 一致。
 @MainActor
 final class DanmakuEngine {
     private weak var overlay: DanmakuOverlayView?
@@ -83,6 +104,7 @@ final class DanmakuEngine {
     private var scheduler = DanmakuScheduler(isEnabled: true)
     private var page: DanmakuPage?
     private var fetching = false
+    private var fetchGeneration = 0
 
     func attach(_ overlay: DanmakuOverlayView) {
         self.overlay = overlay
@@ -93,9 +115,9 @@ final class DanmakuEngine {
         scheduler = DanmakuScheduler(isEnabled: enabled)
         page = nil
         fetching = false
+        fetchGeneration += 1
     }
 
-    /// 播放中开关（全屏播放控件的「弹幕」按钮）：关掉时清掉屏上正在飘的，再打开从当前位置接着发。
     func setEnabled(_ enabled: Bool) {
         scheduler.setEnabled(enabled)
         if !enabled { overlay?.clear() }
@@ -105,14 +127,12 @@ final class DanmakuEngine {
         plan = nil
         page = nil
         scheduler.reset()
+        fetching = false
+        fetchGeneration += 1
     }
 
     func tick(positionMs: Int, durationMs: Int) {
-        guard let plan else { return }
-        // 窗口结束时间必须是本集总时长（与 iOS 一致），而不是固定 60 秒：
-        // Go 核心要求 durationMs > startMs；之前传固定 60000，播到 60 秒后
-        // 所有请求都被拒（且 try? 把错误吞了），弹幕就再也拉不到。
-        // 总时长未知时用当前位置 + 60 秒，保证 end > start。
+        guard scheduler.isEnabled, let plan else { return }
         let endMs = durationMs > positionMs ? durationMs : positionMs + 60_000
         if scheduler.needsPage(positionMs: positionMs, page: page.map { ($0.startMs, $0.nextMs) }) {
             fetchPage(from: positionMs, end: endMs, plan: plan)
@@ -125,71 +145,24 @@ final class DanmakuEngine {
     private func fetchPage(from positionMs: Int, end endMs: Int, plan: PlaybackPlan) {
         guard !fetching else { return }
         fetching = true
+        let generation = fetchGeneration
         Task {
-            defer { fetching = false }
+            defer { if generation == fetchGeneration { fetching = false } }
             if let result = try? await CoreClient.shared.danmaku(
                 plan: plan, startMs: positionMs, durationMs: endMs
-            ), self.plan?.session == plan.session {
+            ), generation == fetchGeneration {
                 page = result
             }
         }
     }
 }
 
-/// 可比较的播放进度（Swift 元组无法遵循 Equatable，onChange 不能直接监听元组）。
-struct PlaybackProgress: Equatable {
-    var position: Double
-    var duration: Double
-}
-
-// MARK: - mpv 渲染层
-
-/// CAMetalLayer 子类：忽略 MoltenVK 偶尔写入的 1x1 无效尺寸，避免闪烁。
-final class MetalLayer: CAMetalLayer {
-    override var drawableSize: CGSize {
-        get { super.drawableSize }
-        set {
-            guard newValue.width > 1, newValue.height > 1 else { return }
-            super.drawableSize = newValue
-        }
-    }
-}
-
-/// 承载 Metal 渲染层的容器视图：自身的 layer 就是 MetalLayer。
-final class PlayerHostContainerView: UIView {
-    override class var layerClass: AnyClass { MetalLayer.self }
-
-    var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
-
-    override init(frame: CGRect) {
-        super.init(frame: frame)
-        backgroundColor = .black
-        isOpaque = true
-        metalLayer.backgroundColor = UIColor.black.cgColor
-        metalLayer.framebufferOnly = true
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let scale = window?.screen.scale ?? 1.0
-        metalLayer.contentsScale = scale
-        metalLayer.drawableSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
-    }
-}
-
-// MARK: - 播放页
-
-/// 全屏播放页：持有这次播放的 PlaybackSession（分集逻辑）与其 PlayerController（mpv）。
-/// 界面在 PlayerScreen 里，它同时观察会话与控制器。
 struct PlayerView: View {
-    @StateObject private var session: PlaybackSession
+    @StateObject private var ownedSession: PlaybackSession
+    private let externalSession: PlaybackSession?
 
     init(drama: Drama, episodes: [Episode], startIndex: Int, startPosition: Double, store: Store) {
-        _session = StateObject(wrappedValue: PlaybackSession(
+        _ownedSession = StateObject(wrappedValue: PlaybackSession(
             drama: drama,
             episodes: episodes,
             startIndex: startIndex,
@@ -197,80 +170,109 @@ struct PlayerView: View {
             store: store,
             controller: PlayerController()
         ))
+        externalSession = nil
+    }
+
+    init(session: PlaybackSession) {
+        _ownedSession = StateObject(wrappedValue: session)
+        externalSession = session
     }
 
     var body: some View {
-        PlayerScreen(session: session, controller: session.controller)
+        let active = externalSession ?? ownedSession
+        PlayerScreen(session: active, controller: active.controller, stopsOnDisappear: externalSession == nil)
     }
 }
 
 private struct PlayerScreen: View {
     @ObservedObject var session: PlaybackSession
     @ObservedObject var controller: PlayerController
+    var stopsOnDisappear = true
 
     @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject private var store: Store
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("playbackDiagnostics") private var diagnosticsEnabled = false
     @AppStorage("playbackSpeed") private var playbackSpeed = 1.0
-    /// 与「我的」里的弹幕开关同一个设置（PlaybackSession 起播时读它）；控件里的「弹幕」按钮直接改它。
     @AppStorage("danmakuEnabled") private var danmakuEnabled = true
 
-    /// 播放控件（进度条 / 倍速 / 弹幕 / 选集）的显示与自动隐藏，见 PlayerControlsView.swift。
     @StateObject private var controls = PlayerControlsState()
     @FocusState private var focus: PlayerFocus?
     @State private var activeSheet: PlayerSheet?
+    @State private var seekHint: String?
+    @State private var seekHintSeq = 0
+    @State private var focusRecoveryAttempts = 0
+    @State private var isForcingFocusRecovery = false
+    @State private var focusRecoveryTask: Task<Void, Never>?
+    @State private var focusRecoveryGeneration = 0
 
-    /// 开发验证用：启动参数 -GUOAppShowControls YES 让播放控件一直显示、不自动隐藏（只对这次启动有效）。
     private static let pinsControls = UserDefaults.standard.bool(forKey: "GUOAppShowControls")
 
-    /// 倍速档位：与设置页 speedOptions 一致，改动时两边同步。
-    private static let speedOptions = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0]
+    private static let speedOptions = [0.5, 0.75, 1.0, 1.1, 1.25, 1.5, 2.0, 3.0]
 
     private var drama: Drama { session.drama }
     private var episodes: [Episode] { session.episodes }
 
     var body: some View {
         ZStack {
-            if session.plan != nil {
-                PlayerHostView(controller: controller)
-                    .ignoresSafeArea()
-                    // 遥控器按键的前提：播放画面必须是可聚焦且已获得焦点。
-                    // 控件显示时画面让出焦点（焦点在进度条 / 按钮行），隐藏后再拿回。
-                    .focusable(!controls.visible && session.error == nil)
-                    .focused($focus, equals: .surface)
-                    .onAppear { focus = .surface }
-                    .onMoveCommand { direction in
-                        // 与系统播放器一致：← → 快退 / 快进 10 秒，↑ ↓ 调出控件。
-                        switch direction {
-                        case .left: seek(by: -10)
-                        case .right: seek(by: 10)
-                        default: revealControls()
-                        }
+            PlayerHostView(controller: controller)
+                .ignoresSafeArea()
+                .accessibilityIdentifier("player.surface")
+                .focusable(!controls.visible && session.error == nil)
+                .focused($focus, equals: .surface)
+                .onAppear { focus = controls.visible ? .scrubber : .surface }
+                .onMoveCommand { direction in
+                    switch direction {
+                    case .left: seek(by: -10)
+                    case .right: seek(by: 10)
+                    default: revealControls()
                     }
-                    // 遥控器点按（Select）切暂停，并显示控件。
-                    .onTapGesture { togglePause() }
-                if controller.progress.duration <= 0 && session.error == nil {
-                    ProgressView()
-                        .allowsHitTesting(false)
                 }
-                if controls.visible && session.error == nil {
-                    PlayerControlsOverlay(
-                        title: drama.title,
-                        subtitle: episodeSubtitle,
-                        progress: controller.progress,
-                        isPaused: controller.isPaused,
-                        speed: playbackSpeed,
-                        danmakuOn: danmakuEnabled,
-                        showsEpisodes: episodes.count > 1,
-                        focus: $focus,
-                        onSeek: seek(by:),
-                        onTogglePause: togglePause,
-                        onToggleDanmaku: toggleDanmaku,
-                        onOpen: openSheet
-                    )
+                .onTapGesture { togglePause() }
+            if session.plan == nil && session.error == nil {
+                TVLoadingView("正在解析播放地址…")
+                    .background(Color.black.opacity(0.58))
+                    .allowsHitTesting(false)
                     .transition(.opacity)
+            }
+            if controller.isBuffering && session.error == nil && session.plan != nil {
+                PlayerBufferingOverlay(progressModel: controller.progressModel)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+            if controls.visible && session.error == nil {
+                PlayerControlsOverlay(
+                    title: drama.title,
+                    subtitle: episodeSubtitle,
+                    progressModel: controller.progressModel,
+                    seekHint: seekHint,
+                    isPaused: controller.isPaused,
+                    speed: playbackSpeed,
+                    danmakuOn: danmakuEnabled,
+                    showsEpisodes: episodes.count > 1,
+                    focus: $focus,
+                    onSeek: seek(by:),
+                    onTogglePause: togglePause,
+                    onToggleDanmaku: toggleDanmaku,
+                    onPreviousEpisode: session.currentIndex > 0 ? {
+                        session.playEpisode(at: session.currentIndex - 1)
+                    } : nil,
+                    onNextEpisode: session.currentIndex + 1 < episodes.count ? {
+                        session.playEpisode(at: session.currentIndex + 1)
+                    } : nil,
+                    onOpen: openSheet
+                )
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("player.controls")
+                .transition(.opacity)
+                .task(id: seekHintSeq) {
+                    guard let seekHint else { return }
+                    try? await Task.sleep(for: .seconds(0.9))
+                    guard !Task.isCancelled, self.seekHint == seekHint else { return }
+                    self.seekHint = nil
                 }
-                if diagnosticsEnabled && !controller.debugInfo.isEmpty {
+            }
+            if diagnosticsEnabled && !controller.debugInfo.isEmpty && session.plan != nil {
                     Text(controller.debugInfo)
                         .font(.system(size: TVTheme.TextSize.caption2))
                         .foregroundColor(.white)
@@ -281,9 +283,7 @@ private struct PlayerScreen: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .padding(48)
                         .allowsHitTesting(false)
-                }
             }
-            // 出错时盖在画面之上（播放中换集 / 换线路失败也能看到并重试），不拆掉播放视图。
             if let error = session.error {
                 VStack(spacing: 28) {
                     TVStatusView(
@@ -304,51 +304,68 @@ private struct PlayerScreen: View {
                 .padding(60)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(TVTheme.background.ignoresSafeArea())
-            } else if session.plan == nil {
-                TVLoadingView("正在解析播放地址…")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black.ignoresSafeArea())
-        .animation(.easeInOut(duration: 0.25), value: controls.visible)
+        .animation(reduceMotion ? nil : TVTheme.feedbackAnimation, value: controls.visible)
+        .animation(reduceMotion ? nil : TVTheme.feedbackAnimation, value: session.plan == nil)
+        .animation(reduceMotion ? nil : TVTheme.feedbackAnimation, value: controller.isBuffering)
         .onPlayPauseCommand { togglePause() }
-        .onExitCommand {
-            // Menu：先收起控件，再按一次才退出播放。
-            if controls.visible && session.error == nil {
-                controls.hide()
-            } else {
-                dismiss()
-            }
-        }
-        .sheet(item: $activeSheet, onDismiss: revealControls) { sheet in
+        .background(PlayerMenuCommandBridge(isEnabled: activeSheet == nil, onMenu: handleExitCommand))
+        .sheet(item: $activeSheet, onDismiss: {
+            revealControls()
+            DispatchQueue.main.async { restoreFocus(forControlsVisible: true, force: true) }
+        }) { sheet in
             playerSheet(sheet)
         }
         .task {
+            controller.showsDiagnostics = diagnosticsEnabled
             session.onReachedEnd = { dismiss() }
             session.start()
             if Self.pinsControls { revealControls() }
-            // 开发验证用：启动参数 -GUOAppToggleDanmakuAfter N 在打开播放页 N 秒后按一下「弹幕」（参数只对这次启动有效，
-            // 但和真按按钮一样会改掉保存的弹幕设置——验证时要再按回来）。
             if let delay = Int(UserDefaults.standard.string(forKey: "GUOAppToggleDanmakuAfter") ?? "") {
                 try? await Task.sleep(for: .seconds(delay))
                 if !Task.isCancelled { toggleDanmaku() }
             }
         }
         .onChange(of: controls.visible) { visible in
-            // 控件出现时焦点落到进度条；隐藏时还给画面（下一轮再设，等可聚焦状态生效）。
-            DispatchQueue.main.async { focus = visible ? .scrubber : .surface }
+            restoreFocus(forControlsVisible: visible, force: true)
         }
-        .onChange(of: focus) { _ in
-            // 在控件间移动焦点也算操作：重新计时自动隐藏。
+        .onChange(of: focus) { newFocus in
+            if newFocus == nil {
+                guard !isForcingFocusRecovery, focusRecoveryAttempts < 2 else { return }
+                restoreFocus(forControlsVisible: controls.visible, force: false)
+                return
+            }
+            if isFocusAligned(newFocus, controlsVisible: controls.visible) {
+                focusRecoveryTask?.cancel()
+                focusRecoveryTask = nil
+                isForcingFocusRecovery = false
+                focusRecoveryAttempts = 0
+            }
             if controls.visible { revealControls() }
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .inactive || phase == .background {
+                session.saveProgress(reportToCloud: true)
+            }
+            if phase == .active, !isFocusAligned(focus, controlsVisible: controls.visible) {
+                restoreFocus(forControlsVisible: controls.visible, force: true)
+            }
         }
         .onChange(of: controller.isPaused) { _ in
             if controls.visible { revealControls() }
         }
         .onChange(of: session.error) { value in
-            // 出错时收起控件（句柄由会话在出错时停掉）。
-            guard value != nil else { return }
-            controls.hide()
+            if value != nil {
+                controls.hide()
+            } else {
+                restoreFocus(forControlsVisible: controls.visible, force: true)
+            }
+        }
+        .onChange(of: diagnosticsEnabled) { enabled in
+            controller.showsDiagnostics = enabled
         }
         .onChange(of: playbackSpeed) { speed in
             controller.setSpeed(speed)
@@ -356,51 +373,98 @@ private struct PlayerScreen: View {
         .onChange(of: danmakuEnabled) { enabled in
             controller.setDanmakuEnabled(session.allowsDanmaku && enabled)
         }
-        .onChange(of: controller.endedToken) { token in
-            guard token > 0 else { return }
-            session.handleEnded()
-        }
-        .onChange(of: controller.failedToken) { token in
-            guard token > 0 else { return }
-            Task { await session.handleFailed() }
-        }
-        .onChange(of: controller.progress) { value in
-            session.handleProgress(position: value.position, duration: value.duration)
-        }
         .onDisappear {
-            session.stop()
+            focusRecoveryTask?.cancel()
+            focusRecoveryTask = nil
+            isForcingFocusRecovery = false
+            if ProcessInfo.processInfo.arguments.contains("-MeasureTV") {
+                TVPlaybackMeasurement.exited = true
+            }
+            if stopsOnDisappear { session.stop() }
         }
     }
-
-    // MARK: - 播放控件
 
     private var episodeSubtitle: String {
         guard episodes.indices.contains(session.currentIndex) else { return "" }
         return "第 \(episodes[session.currentIndex].number) 集 · 共 \(episodes.count) 集"
     }
 
-    /// 显示控件并重新计时；暂停或开着弹窗时不自动隐藏。
     private func revealControls() {
         guard session.error == nil else { return }
         controls.show(autoHide: !Self.pinsControls && !controller.isPaused && activeSheet == nil)
     }
+    private func handleExitCommand() {
+        guard activeSheet == nil else { return }
+        if controls.visible && session.error == nil {
+            controls.hide()
+        } else {
+            dismiss()
+        }
+    }
+    private func isFocusAligned(_ current: PlayerFocus?, controlsVisible: Bool) -> Bool {
+        guard let current else { return false }
+        return controlsVisible ? current != .surface : current == .surface
+    }
 
+    private func restoreFocus(forControlsVisible visible: Bool, force: Bool) {
+        guard scenePhase == .active, activeSheet == nil, session.error == nil, controls.visible == visible else { return }
+        let target: PlayerFocus = visible ? .scrubber : .surface
+        if force { focusRecoveryAttempts = 0 }
+        isForcingFocusRecovery = force
+        focusRecoveryGeneration += 1
+        let generation = focusRecoveryGeneration
+        focusRecoveryTask?.cancel()
+        focusRecoveryTask = Task { @MainActor in
+            defer {
+                if generation == focusRecoveryGeneration {
+                    isForcingFocusRecovery = false
+                    focusRecoveryTask = nil
+                }
+            }
+            if !force {
+                try? await Task.sleep(for: .milliseconds(120))
+            }
+            guard !Task.isCancelled, scenePhase == .active, activeSheet == nil,
+                  session.error == nil, controls.visible == visible else { return }
+            if !isFocusAligned(focus, controlsVisible: visible) {
+                if !force { focusRecoveryAttempts += 1 }
+                focus = target
+            }
+            try? await Task.sleep(for: .milliseconds(240))
+            guard !Task.isCancelled, scenePhase == .active, activeSheet == nil,
+                  session.error == nil, controls.visible == visible else { return }
+            if isFocusAligned(focus, controlsVisible: visible) {
+                focusRecoveryAttempts = 0
+            } else if focusRecoveryAttempts < 2 {
+                focusRecoveryAttempts += 1
+                focus = target
+                if force {
+                    try? await Task.sleep(for: .milliseconds(480))
+                    guard !Task.isCancelled, generation == focusRecoveryGeneration,
+                          scenePhase == .active, activeSheet == nil,
+                          session.error == nil, controls.visible == visible else { return }
+                    if !isFocusAligned(focus, controlsVisible: visible), focusRecoveryAttempts < 2 {
+                        focusRecoveryAttempts += 1
+                        focus = target
+                    }
+                }
+            }
+        }
+    }
     private func togglePause() {
         controller.togglePause()
         revealControls()
     }
-
     private func seek(by seconds: Double) {
         controller.seek(by: seconds)
+        seekHint = seconds < 0 ? "−10s" : "+10s"
+        seekHintSeq += 1
         revealControls()
     }
-
-    /// 「弹幕」按钮：开 / 关并重新计时自动隐藏（焦点留在按钮上，可以连按）。
     private func toggleDanmaku() {
         danmakuEnabled.toggle()
         revealControls()
     }
-
     private func openSheet(_ sheet: PlayerSheet) {
         activeSheet = sheet
         controls.show(autoHide: false)
@@ -415,6 +479,7 @@ private struct PlayerScreen: View {
                 options: Self.speedOptions.map { TVOption(value: $0, label: String(format: "%.2fx", $0)) },
                 selection: $playbackSpeed
             )
+            .accessibilityIdentifier("player.speedSheet")
         case .episodes:
             PlayerEpisodeSheet(
                 episodes: episodes,
@@ -422,14 +487,10 @@ private struct PlayerScreen: View {
                 progress: episodeProgress,
                 onSelect: session.playEpisode(at:)
             )
+            .accessibilityIdentifier("player.episodesSheet")
         }
     }
-
     private func episodeProgress(_ episode: Episode) -> Double? {
-        guard let saved = store.progress(for: drama.id, episode: episode.number), saved.duration > 0 else {
-            return nil
-        }
-        let fraction = saved.position / saved.duration
-        return fraction > 0.005 ? min(fraction, 1) : nil
+        session.episodeProgress(episode)
     }
 }
