@@ -238,6 +238,7 @@ final class PlayerController: NSObject, ObservableObject {
             self.drainEvents(handle: handle)
         }
         pendingPlay = nil
+        lastValidProgress = PlaybackProgress(position: 0, duration: 0)
         updateProgress(PlaybackProgress(position: 0, duration: 0), notify: false)
         progressModel.cacheSpeedBytesPerSec = 0
         isPaused = false
@@ -254,6 +255,7 @@ final class PlayerController: NSObject, ObservableObject {
         latestPlaybackGeneration.withLock { $0 = generation }
         destroyMpv()
         pendingPlay = nil
+        lastValidProgress = PlaybackProgress(position: 0, duration: 0)
         updateProgress(PlaybackProgress(position: 0, duration: 0), notify: false)
         progressModel.cacheSpeedBytesPerSec = 0
         isPaused = false

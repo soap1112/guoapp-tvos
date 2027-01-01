@@ -264,6 +264,7 @@ struct TVWaterfallCoverGrid<Item, Content: View>: View {
 
 private actor PosterFavoriteCountCache {
     static let shared = PosterFavoriteCountCache()
+    private let limiter = AsyncLimiter(limit: 1)
     private var values: [String: String] = [:]
     private var inFlight: [String: Task<String?, Never>] = [:]
 
@@ -272,6 +273,8 @@ private actor PosterFavoriteCountCache {
         if let task = inFlight[drama.id] { return await task.value }
 
         let task = Task { () -> String? in
+            await limiter.acquire()
+            defer { Task { await limiter.release() } }
             guard let completed = try? await CoreClient.shared.metadata(drama: drama) else { return nil }
             return Self.label(for: completed)
         }
@@ -326,8 +329,11 @@ struct TVWaterfallPosterCard: View {
             if isFocused { onPosterFocus?.perform(drama) }
         }
         .task(id: drama.id) {
+            fetchedFavoriteCount = nil
             guard favoriteCountOverride == nil, localFavoriteCount == nil else { return }
-            fetchedFavoriteCount = await PosterFavoriteCountCache.shared.value(for: drama)
+            let value = await PosterFavoriteCountCache.shared.value(for: drama)
+            guard !Task.isCancelled else { return }
+            fetchedFavoriteCount = value
         }
     }
 
