@@ -306,7 +306,7 @@ private struct PlayerScreen: View {
         .background(PlayerMenuCommandBridge(isEnabled: activeSheet == nil, onMenu: handleExitCommand))
     }
 
-    var body: some View {
+    private var sessionPlayer: some View {
         renderedPlayer
         .sheet(item: $activeSheet, onDismiss: {
             revealControls()
@@ -336,6 +336,10 @@ private struct PlayerScreen: View {
                 restoreFocus(forControlsVisible: controls.visible, force: true)
             }
         }
+    }
+
+    var body: some View {
+        sessionPlayer
         .onChange(of: controller.isPaused) { _ in
             if controls.visible { revealControls() }
         }
