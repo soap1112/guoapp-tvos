@@ -202,7 +202,7 @@ struct PlayerControlsOverlay: View {
             .allowsHitTesting(false)
         }
         .ignoresSafeArea()
-        .animation(reduceMotion ? nil : TVTheme.feedbackAnimation, value: seekHint)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: seekHint)
     }
 
     private var speedLabel: String {

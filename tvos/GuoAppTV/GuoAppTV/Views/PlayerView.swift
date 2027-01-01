@@ -308,9 +308,9 @@ private struct PlayerScreen: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.black.ignoresSafeArea())
-        .animation(reduceMotion ? nil : TVTheme.feedbackAnimation, value: controls.visible)
-        .animation(reduceMotion ? nil : TVTheme.feedbackAnimation, value: session.plan == nil)
-        .animation(reduceMotion ? nil : TVTheme.feedbackAnimation, value: controller.isBuffering)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: controls.visible)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: session.plan == nil)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: controller.isBuffering)
         .onPlayPauseCommand { togglePause() }
         .background(PlayerMenuCommandBridge(isEnabled: activeSheet == nil, onMenu: handleExitCommand))
         .sheet(item: $activeSheet, onDismiss: {
