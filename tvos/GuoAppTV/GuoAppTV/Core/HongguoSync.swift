@@ -44,7 +44,7 @@ final class HongguoSync: ObservableObject {
             lastError = nil
             if status.loggedIn {
                 AccountKeychain.backupSessionFile()
-            } else if status.expired {
+            } else {
                 AccountKeychain.clearSessionData()
             }
         } catch {
@@ -62,7 +62,7 @@ final class HongguoSync: ObservableObject {
             account = status
             if status.loggedIn {
                 AccountKeychain.backupSessionFile()
-            } else if status.expired {
+            } else {
                 AccountKeychain.clearSessionData()
             }
         }
@@ -109,6 +109,7 @@ final class HongguoSync: ObservableObject {
             if pushed.done > 0, let latest = try? await CoreClient.shared.hongguoCloudFavorites(), isCurrent(generation) {
                 cloudFavorites = latest
             }
+            guard isCurrent(generation) else { return }
             AccountKeychain.backupSessionFile()
         } catch {
             guard isCurrent(generation) else { return }
@@ -203,15 +204,20 @@ final class HongguoSync: ObservableObject {
         guard account.loggedIn,
               let seriesId = HongguoSyncLogic.seriesID(dramaID: drama.id, source: drama.source)
         else { return }
+        let generation = accountGeneration
         Task { [weak self] in
             guard let self else { return }
             do {
                 let confirmed = try await CoreClient.shared.hongguoSetFavorite(seriesId: seriesId, add: added)
+                guard self.isCurrent(generation) else { return }
                 if !confirmed {
                     lastError = added ? "追剧写回未获红果确认，稍后刷新重试" : "取消追剧写回未获红果确认"
                 }
-                cloudFavorites = (try? await CoreClient.shared.hongguoCloudFavorites()) ?? cloudFavorites
+                if let latest = try? await CoreClient.shared.hongguoCloudFavorites(), self.isCurrent(generation) {
+                    cloudFavorites = latest
+                }
             } catch {
+                guard self.isCurrent(generation) else { return }
                 lastError = "追剧同步失败：\(error.localizedDescription)"
             }
         }
@@ -220,12 +226,18 @@ final class HongguoSync: ObservableObject {
     /// 云端独有收藏的取消：只取消云端收藏，本地没追这部，不动本地。
     /// 返回核心回读确认结果。
     func removeCloudFavorite(_ item: HongguoCloudFavorite) async -> Bool {
+        let generation = accountGeneration
         do {
             let confirmed = try await CoreClient.shared.hongguoSetFavorite(seriesId: item.seriesId, add: false)
-            cloudFavorites = (try? await CoreClient.shared.hongguoCloudFavorites()) ?? cloudFavorites
+            guard isCurrent(generation) else { return false }
+            if let latest = try? await CoreClient.shared.hongguoCloudFavorites(), isCurrent(generation) {
+                cloudFavorites = latest
+            }
             return confirmed
         } catch {
-            lastError = "取消收藏失败：\(error.localizedDescription)"
+            if isCurrent(generation) {
+                lastError = "取消收藏失败：\(error.localizedDescription)"
+            }
             return false
         }
     }
@@ -247,14 +259,16 @@ final class HongguoSync: ObservableObject {
         lastReportAt = now
         let index = episode.number - 1
         let positionMs = Int((positionSeconds * 1000).rounded())
+        let generation = accountGeneration
         Task { [weak self] in
             do {
                 try await CoreClient.shared.hongguoReportProgress(
                     seriesId: seriesId, episodeId: vid, index: index, positionMs: positionMs
                 )
             } catch {
+                guard let self, self.isCurrent(generation) else { return }
                 // 服务端拒绝（带 code）与网络失败都显示在账号行，不打扰播放。
-                self?.lastError = "播放记录写回失败：\(error.localizedDescription)"
+                self.lastError = "播放记录写回失败：\(error.localizedDescription)"
             }
         }
     }

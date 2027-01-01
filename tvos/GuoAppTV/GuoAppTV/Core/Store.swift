@@ -106,7 +106,11 @@ final class Store: ObservableObject {
 
     private func installLifecycleObservers() {
         let center = NotificationCenter.default
-        let names = [UIApplication.willResignActiveNotification, UIApplication.willTerminateNotification]
+        let names = [
+            UIApplication.willResignActiveNotification,
+            UIApplication.didEnterBackgroundNotification,
+            UIApplication.willTerminateNotification
+        ]
         for name in names {
             lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.flushPersist() }
@@ -267,7 +271,7 @@ final class Store: ObservableObject {
         progressByEpisodeKey["\(dramaId)#\(episode)"]
     }
 
-    func saveProgress(_ entry: WatchProgress) {
+    func saveProgress(_ entry: WatchProgress, flush: Bool = false) {
         if let index = progress.firstIndex(where: { $0.episodeKey == entry.episodeKey }) {
             progress[index] = entry
         } else {
@@ -279,7 +283,12 @@ final class Store: ObservableObject {
         if progress.count > 500 {
             progress = Array(progress.sorted { $0.updatedAt > $1.updatedAt }.prefix(500))
         }
-        persist()
+        if flush {
+            hasUnsavedChanges = true
+            flushPersist()
+        } else {
+            persist()
+        }
     }
 
     /// 清除全部观看记录：「继续观看」清空，追剧列表不受影响。

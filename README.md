@@ -2,6 +2,8 @@
 
 火龙果短剧 / 真果鉴的 Apple TV 原生应用：SwiftUI 界面 + Go 核心 + MPVKit（libmpv）播放。
 
+> 端侧范围：本仓**仅专注维护 Apple TV（tvOS）原生端**，不包含 Android / Android TV 端代码与支持。
+
 ![Description](Screenshot.jpg)
 
 > 与上游的关系：本仓是独立仓库，是上游 [Xanerix/guoapp](https://github.com/Xanerix/guoapp)

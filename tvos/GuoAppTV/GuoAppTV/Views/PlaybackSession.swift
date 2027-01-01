@@ -367,7 +367,7 @@ extension PlaybackSession {
             position: position,
             duration: duration,
             updatedAt: Date()
-        ))
+        ), flush: flush)
         // 红果进度写回（未登录/非红果源时 HongguoSync 内部直接跳过）。
         HongguoSync.current?.reportProgress(
             drama: drama, episode: episode, positionSeconds: position, flush: flush
