@@ -324,39 +324,39 @@ private struct PlayerScreen: View {
                 if !Task.isCancelled { toggleDanmaku() }
             }
         }
-        .onChange(of: controls.visible) { _, visible in
+        .onChange(of: controls.visible) { visible in
             restoreFocus(forControlsVisible: visible, force: true)
         }
-        .onChange(of: focus) { _, newFocus in focusChanged(newFocus) }
-        .onChange(of: scenePhase) { _, phase in
+        .onChange(of: focus) { focusChanged($0) }
+        .onChange(of: scenePhase, perform: { phase in
             if phase == .inactive || phase == .background {
-                session.saveProgress(reportToCloud: true)
+                session.saveProgress(flush: true)
             }
             if phase == .active, !isFocusAligned(focus, controlsVisible: controls.visible) {
                 restoreFocus(forControlsVisible: controls.visible, force: true)
             }
-        }
+        })
     }
 
     var body: some View {
         sessionPlayer
-        .onChange(of: controller.isPaused) { _, _ in
+        .onChange(of: controller.isPaused) { _ in
             if controls.visible { revealControls() }
         }
-        .onChange(of: session.error) { _, value in
+        .onChange(of: session.error) { value in
             if value != nil {
                 controls.hide()
             } else {
                 restoreFocus(forControlsVisible: controls.visible, force: true)
             }
         }
-        .onChange(of: diagnosticsEnabled) { _, enabled in
+        .onChange(of: diagnosticsEnabled) { enabled in
             controller.showsDiagnostics = enabled
         }
-        .onChange(of: playbackSpeed) { _, speed in
+        .onChange(of: playbackSpeed) { speed in
             controller.setSpeed(speed)
         }
-        .onChange(of: danmakuEnabled) { _, enabled in
+        .onChange(of: danmakuEnabled) { enabled in
             controller.setDanmakuEnabled(session.allowsDanmaku && enabled)
         }
         .onDisappear {
