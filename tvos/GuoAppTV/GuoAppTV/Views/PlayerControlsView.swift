@@ -331,3 +331,20 @@ struct PlayerBufferingOverlay: View {
         return "\(max(1, bytesPerSec / 1024)) KB/s"
     }
 }
+
+struct PlayerDiagnosticPanel: View {
+    let info: String
+
+    var body: some View {
+        Text(info)
+            .font(.system(size: TVTheme.TextSize.caption2))
+            .foregroundColor(.white)
+            .multilineTextAlignment(.leading)
+            .padding(16)
+            .background(Color.black.opacity(0.65))
+            .cornerRadius(10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(48)
+            .allowsHitTesting(false)
+    }
+}

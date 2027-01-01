@@ -164,30 +164,34 @@ final class Store: ObservableObject {
         let state = PersistedState(
             follows: follows, progress: progress, hongguoHiddenHistory: hongguoHiddenHistory
         )
+        guard let data = try? JSONEncoder().encode(state) else {
+            DiagnosticLog.record("store snapshot encode failed")
+            return
+        }
         let target = file
         let generation = persistGeneration
-        let work = { () -> Bool in
-            do {
-                let data = try JSONEncoder().encode(state)
-                try data.write(to: target, options: .atomic)
-                return true
-            } catch {
-                DiagnosticLog.record("store write failed: \(error.localizedDescription)")
-                return false
-            }
-        }
         if sync {
-            if persistQueue.sync(execute: work), generation == persistGeneration {
+            if persistQueue.sync(execute: { Self.write(data, to: target) }), generation == persistGeneration {
                 hasUnsavedChanges = false
             }
         } else {
             persistQueue.async { [weak self] in
-                let succeeded = work()
+                let succeeded = Self.write(data, to: target)
                 Task { @MainActor [weak self] in
                     guard let self, succeeded, generation == self.persistGeneration else { return }
                     self.hasUnsavedChanges = false
                 }
             }
+        }
+    }
+
+    private nonisolated static func write(_ data: Data, to target: URL) -> Bool {
+        do {
+            try data.write(to: target, options: .atomic)
+            return true
+        } catch {
+            DiagnosticLog.record("store write failed: \(error.localizedDescription)")
+            return false
         }
     }
 

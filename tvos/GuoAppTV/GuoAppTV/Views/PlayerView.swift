@@ -273,16 +273,7 @@ private struct PlayerScreen: View {
                 }
             }
             if diagnosticsEnabled && !controller.debugInfo.isEmpty && session.plan != nil {
-                    Text(controller.debugInfo)
-                        .font(.system(size: TVTheme.TextSize.caption2))
-                        .foregroundColor(.white)
-                        .multilineTextAlignment(.leading)
-                        .padding(16)
-                        .background(Color.black.opacity(0.65))
-                        .cornerRadius(10)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .padding(48)
-                        .allowsHitTesting(false)
+                PlayerDiagnosticPanel(info: controller.debugInfo)
             }
             if let error = session.error {
                 VStack(spacing: 28) {
@@ -377,9 +368,6 @@ private struct PlayerScreen: View {
             focusRecoveryTask?.cancel()
             focusRecoveryTask = nil
             isForcingFocusRecovery = false
-            if ProcessInfo.processInfo.arguments.contains("-MeasureTV") {
-                TVPlaybackMeasurement.exited = true
-            }
             if stopsOnDisappear { session.stop() }
         }
     }
