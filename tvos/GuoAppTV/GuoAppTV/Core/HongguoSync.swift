@@ -20,6 +20,7 @@ final class HongguoSync: ObservableObject {
 
     private let store: Store
     private var syncTask: Task<Void, Never>?
+    private var accountGeneration = 0
     private var lastReportKey = ""
     private var lastReportAt = Date.distantPast
 
@@ -32,12 +33,22 @@ final class HongguoSync: ObservableObject {
         }
     }
 
-    /// App 启动（核心初始化后）调用：查登录态，已登录就同步一轮。
+    /// App 启动（核心初始化后）调用：先按需从 Keychain 恢复会话，再查登录态并同步一轮。
     func refreshStatus() async {
+        AccountKeychain.restoreSessionFileIfMissing()
+        let generation = accountGeneration
         do {
-            account = try await CoreClient.shared.hongguoAccountStatus()
+            let status = try await CoreClient.shared.hongguoAccountStatus()
+            guard generation == accountGeneration else { return }
+            account = status
             lastError = nil
+            if status.loggedIn {
+                AccountKeychain.backupSessionFile()
+            } else if status.expired {
+                AccountKeychain.clearSessionData()
+            }
         } catch {
+            guard generation == accountGeneration else { return }
             lastError = error.localizedDescription
         }
         statusLoaded = true
@@ -45,8 +56,15 @@ final class HongguoSync: ObservableObject {
     }
 
     private func refreshStatusOnly() async {
+        let generation = accountGeneration
         if let status = try? await CoreClient.shared.hongguoAccountStatus() {
+            guard generation == accountGeneration else { return }
             account = status
+            if status.loggedIn {
+                AccountKeychain.backupSessionFile()
+            } else if status.expired {
+                AccountKeychain.clearSessionData()
+            }
         }
         statusLoaded = true
     }
@@ -55,59 +73,85 @@ final class HongguoSync: ObservableObject {
     /// 已有同步在跑时直接等它，不并发第二轮。
     func syncAll() {
         guard syncTask == nil else { return }
+        let generation = accountGeneration
         syncTask = Task { [weak self] in
-            await self?.performSync()
-            self?.syncTask = nil
+            await self?.performSync(generation: generation)
+            if self?.accountGeneration == generation {
+                self?.syncTask = nil
+            }
         }
     }
 
-    private func performSync() async {
+    private func performSync(generation: Int) async {
         if !account.loggedIn {
             await refreshStatusOnly()
-            guard account.loggedIn else { return }
+            guard isCurrent(generation), account.loggedIn else { return }
         }
         loading = true
-        defer { loading = false }
+        defer { if isCurrent(generation) { loading = false } }
         do {
-            // 合并前先留本地历史快照，合并后按它补报本地领先云端的存量进度。
             let localHistory = store.localHistorySnapshot
             let hidden = store.hongguoHiddenHistory
             let history = try await CoreClient.shared.hongguoCloudHistory()
+            guard isCurrent(generation) else { return }
             let merged = store.mergeCloudHistory(history)
-            cloudFavorites = try await CoreClient.shared.hongguoCloudFavorites()
-            // 预约拉取失败不中断整轮同步：历史/收藏已合并，存量推送照常。
-            var reservationError: String?
-            do {
-                cloudReservations = try await CoreClient.shared.hongguoCloudReservations()
-            } catch {
-                reservationError = "预约同步失败：\(error.localizedDescription)"
-            }
-            let pushed = await pushLocalFavorites()
+            let favorites = try await CoreClient.shared.hongguoCloudFavorites()
+            guard isCurrent(generation) else { return }
+            cloudFavorites = favorites
+            let reservationError = await fetchReservations(generation: generation)
+            let pushed = await pushLocalFavorites(generation: generation)
             let backfilled = await backfillProgress(
-                HongguoSyncLogic.backfillCandidates(local: localHistory, cloud: history, hidden: hidden)
+                HongguoSyncLogic.backfillCandidates(local: localHistory, cloud: history, hidden: hidden),
+                generation: generation
             )
-            var errors: [String] = []
-            if let reservationError { errors.append(reservationError) }
-            if backfilled.failed > 0 { errors.append("\(backfilled.failed) 条播放进度补报失败") }
-            lastError = errors.isEmpty ? nil : errors.joined(separator: "；")
-            var notes: [String] = []
-            if merged > 0 { notes.append("合并 \(merged) 条观看记录") }
-            if pushed.done > 0 { notes.append("推送 \(pushed.done) 部追剧到红果") }
-            if pushed.failed > 0 { notes.append("\(pushed.failed) 部推送失败") }
-            if backfilled.done > 0 { notes.append("补报 \(backfilled.done) 条播放进度") }
-            lastSyncNote = notes.isEmpty ? nil : notes.joined(separator: "，")
-            if pushed.done > 0 {
-                cloudFavorites = (try? await CoreClient.shared.hongguoCloudFavorites()) ?? cloudFavorites
+            guard isCurrent(generation) else { return }
+            applySyncSummary(merged: merged, pushed: pushed, backfilled: backfilled, reservationError: reservationError)
+            if pushed.done > 0, let latest = try? await CoreClient.shared.hongguoCloudFavorites(), isCurrent(generation) {
+                cloudFavorites = latest
             }
+            AccountKeychain.backupSessionFile()
         } catch {
+            guard isCurrent(generation) else { return }
             lastError = error.localizedDescription
-            // 登录失效时核心已清 session，刷新状态让界面回到登录入口。
             await refreshStatusOnly()
         }
     }
 
+    private func isCurrent(_ generation: Int) -> Bool {
+        generation == accountGeneration
+    }
+
+    private func fetchReservations(generation: Int) async -> String? {
+        do {
+            let reservations = try await CoreClient.shared.hongguoCloudReservations()
+            if isCurrent(generation) { cloudReservations = reservations }
+            return nil
+        } catch {
+            return "预约同步失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func applySyncSummary(
+        merged: Int,
+        pushed: (done: Int, failed: Int),
+        backfilled: (done: Int, failed: Int),
+        reservationError: String?
+    ) {
+        var errors: [String] = []
+        if let reservationError { errors.append(reservationError) }
+        if backfilled.failed > 0 { errors.append("\(backfilled.failed) 条播放进度补报失败") }
+        lastError = errors.isEmpty ? nil : errors.joined(separator: "；")
+
+        var notes: [String] = []
+        if merged > 0 { notes.append("合并 \(merged) 条观看记录") }
+        if pushed.done > 0 { notes.append("推送 \(pushed.done) 部追剧到红果") }
+        if pushed.failed > 0 { notes.append("\(pushed.failed) 部推送失败") }
+        if backfilled.done > 0 { notes.append("补报 \(backfilled.done) 条播放进度") }
+        lastSyncNote = notes.isEmpty ? nil : notes.joined(separator: "，")
+    }
+
     /// 本地追剧里红果源、云端收藏没有的，串行限速推上去；失败跳过计数。
-    private func pushLocalFavorites() async -> (done: Int, failed: Int) {
+    private func pushLocalFavorites(generation: Int) async -> (done: Int, failed: Int) {
         let missing = HongguoSyncLogic.favoritesToPush(
             localFollows: store.follows.map { ($0.drama.id, $0.drama.source) },
             cloud: cloudFavorites
@@ -115,6 +159,7 @@ final class HongguoSync: ObservableObject {
         var done = 0
         var failed = 0
         for seriesId in missing {
+            guard generation == accountGeneration, !Task.isCancelled else { break }
             do {
                 if try await CoreClient.shared.hongguoSetFavorite(seriesId: seriesId, add: true) {
                     done += 1
@@ -131,10 +176,11 @@ final class HongguoSync: ObservableObject {
 
     /// 存量进度补报：本地历史没存 vid，episodeId 传空由核心按
     /// seriesId+index 查详情解析。串行限速，失败跳过计数、不中断同步。
-    private func backfillProgress(_ candidates: [HongguoLocalHistory]) async -> (done: Int, failed: Int) {
+    private func backfillProgress(_ candidates: [HongguoLocalHistory], generation: Int) async -> (done: Int, failed: Int) {
         var done = 0
         var failed = 0
         for entry in candidates {
+            guard generation == accountGeneration, !Task.isCancelled else { break }
             guard let seriesId = HongguoSyncLogic.seriesID(dramaID: entry.dramaID, source: entry.source)
             else { continue }
             do {
@@ -214,20 +260,37 @@ final class HongguoSync: ObservableObject {
     }
 
     func onSignedIn(_ signedIn: HongguoAccount) {
+        accountGeneration += 1
+        syncTask?.cancel()
+        syncTask = nil
         account = signedIn
         statusLoaded = true
         lastError = nil
+        AccountKeychain.backupSessionFile()
         syncAll()
     }
 
     func logout() {
+        accountGeneration += 1
+        syncTask?.cancel()
+        syncTask = nil
+        loading = false
+        let generation = accountGeneration
         Task { [weak self] in
             guard let self else { return }
-            account = (try? await CoreClient.shared.hongguoLogout()) ?? HongguoAccount()
-            cloudFavorites = []
-            cloudReservations = []
-            lastSyncNote = nil
-            lastError = nil
+            do {
+                let updated = try await CoreClient.shared.hongguoLogout()
+                guard generation == self.accountGeneration else { return }
+                AccountKeychain.clearSessionData()
+                self.account = updated
+                self.cloudFavorites = []
+                self.cloudReservations = []
+                self.lastSyncNote = nil
+                self.lastError = nil
+            } catch {
+                guard generation == self.accountGeneration else { return }
+                self.lastError = "退出登录失败：\(error.localizedDescription)"
+            }
         }
     }
 }

@@ -84,6 +84,8 @@
 		A100000000000000000000F1 /* HongguoSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000F2 /* HongguoSync.swift */; };
 		A100000000000000000000F3 /* HongguoLoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000F4 /* HongguoLoginView.swift */; };
 		A100000000000000000000F5 /* HongguoSyncLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000F6 /* HongguoSyncLogic.swift */; };
+		A100000000000000000000F7 /* AccountKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000F8 /* AccountKeychain.swift */; };
+		A100000000000000000000F9 /* HongguoAccountSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000FA /* HongguoAccountSection.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -168,6 +170,8 @@
 		A100000000000000000000F2 /* HongguoSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HongguoSync.swift; sourceTree = "<group>"; };
 		A100000000000000000000F4 /* HongguoLoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HongguoLoginView.swift; sourceTree = "<group>"; };
 		A100000000000000000000F6 /* HongguoSyncLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Logic/HongguoSyncLogic.swift; sourceTree = "<group>"; };
+		A100000000000000000000F8 /* AccountKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountKeychain.swift; sourceTree = "<group>"; };
+		A100000000000000000000FA /* HongguoAccountSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HongguoAccountSection.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -209,6 +213,7 @@
 		A10000000000000000000004 /* Core */ = {
 			isa = PBXGroup;
 			children = (
+				A100000000000000000000F8 /* AccountKeychain.swift */,
 				A10000000000000000000021 /* Bridge.swift */,
 				A10000000000000000000022 /* Client.swift */,
 				A10000000000000000000023 /* Models.swift */,
@@ -258,6 +263,7 @@
 		A10000000000000000000005 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				A100000000000000000000FA /* HongguoAccountSection.swift */,
 				A10000000000000000000025 /* ContentView.swift */,
 				A10000000000000000000026 /* HomeView.swift */,
 				A10000000000000000000027 /* SearchView.swift */,
@@ -447,6 +453,8 @@
 				A100000000000000000000C3 /* DiagnosticLog.swift in Sources */,
 				A100000000000000000000C5 /* GatewayRevival.swift in Sources */,
 				A100000000000000000000F1 /* HongguoSync.swift in Sources */,
+				A100000000000000000000F9 /* HongguoAccountSection.swift in Sources */,
+				A100000000000000000000F7 /* AccountKeychain.swift in Sources */,
 				A100000000000000000000F3 /* HongguoLoginView.swift in Sources */,
 				A100000000000000000000F5 /* HongguoSyncLogic.swift in Sources */,
 			);

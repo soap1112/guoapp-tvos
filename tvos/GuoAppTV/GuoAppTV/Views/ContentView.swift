@@ -4,6 +4,8 @@ struct ContentView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var hongguoSync: HongguoSync
+    @State private var hasPromptedStartupLogin = false
+    @State private var showsStartupLogin = false
 
     var body: some View {
         ZStack {
@@ -25,13 +27,21 @@ struct ContentView: View {
             if appState.initialized {
                 HongguoSync.current = hongguoSync
                 await hongguoSync.refreshStatus()
+                maybePromptStartupLogin()
             }
         }
         // 启动失败后点「重试」成功时，上面 .task 不会重跑，这里补挂同步。
         .onChange(of: appState.initialized) { initialized in
             guard initialized, HongguoSync.current == nil else { return }
             HongguoSync.current = hongguoSync
-            Task { await hongguoSync.refreshStatus() }
+            Task {
+                await hongguoSync.refreshStatus()
+                maybePromptStartupLogin()
+            }
+        }
+        .fullScreenCover(isPresented: $showsStartupLogin) {
+            HongguoLoginView(isStartupPrompt: true)
+                .environmentObject(hongguoSync)
         }
         // 「App 挂起后任何一集都播不了」：回到前台时恢复核心的本机播放服务，并记进诊断日志。
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
@@ -48,6 +58,16 @@ struct ContentView: View {
             reviveGateway("didBecomeActive")
             if appState.initialized { FollowUpdateChecker.shared.checkIfDue(store: store) }
         }
+    }
+
+    private func maybePromptStartupLogin() {
+        guard !hasPromptedStartupLogin,
+              hongguoSync.statusLoaded,
+              hongguoSync.lastError == nil,
+              !hongguoSync.loggedIn
+        else { return }
+        hasPromptedStartupLogin = true
+        showsStartupLogin = true
     }
 
     private func recordGateway(_ event: String) {

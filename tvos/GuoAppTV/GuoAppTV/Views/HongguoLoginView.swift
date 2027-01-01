@@ -9,6 +9,8 @@ struct HongguoLoginRoute: Hashable {}
 /// 手机号 60 秒重发倒计时，上行短信二次验证时显示号码与内容并 4 秒轮询。
 /// 登录成功自动同步并返回追剧页；离开页面取消进行中的登录流程。
 struct HongguoLoginView: View {
+    var isStartupPrompt = false
+
     @EnvironmentObject private var sync: HongguoSync
     @Environment(\.dismiss) private var dismiss
 
@@ -68,21 +70,21 @@ struct HongguoLoginView: View {
 
     @ViewBuilder
     private var qrPane: some View {
-        HStack(alignment: .top, spacing: 48) {
+        HStack(alignment: .center, spacing: 56) {
             ZStack {
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
                     .fill(Color.white)
                 if let qr, let image = UIImage(data: qr.imageData) {
                     Image(uiImage: image)
                         .resizable()
                         .interpolation(.none)
                         .scaledToFit()
-                        .padding(24)
+                        .padding(28)
                 } else {
                     ProgressView()
                 }
             }
-            .frame(width: 420, height: 420)
+            .frame(width: 620, height: 620)
             VStack(alignment: .leading, spacing: 24) {
                 Text("用手机上的红果 App 扫码登录")
                     .font(.system(size: TVTheme.TextSize.headline, weight: .bold))
@@ -90,8 +92,15 @@ struct HongguoLoginView: View {
                 Text("打开红果 App 的扫一扫，对准左边二维码。\n注意：要用另一台手机扫，截图或相册里的二维码红果不认。")
                     .font(.system(size: TVTheme.TextSize.body))
                     .foregroundColor(TVTheme.textSecondary)
-                TVSecondaryButton(title: qr == nil ? "获取二维码" : "刷新二维码", icon: "arrow.clockwise") {
-                    Task { await startQr() }
+                HStack(spacing: 20) {
+                    TVSecondaryButton(title: qr == nil ? "获取二维码" : "刷新二维码", icon: "arrow.clockwise") {
+                        Task { await startQr() }
+                    }
+                    if isStartupPrompt {
+                        TVSecondaryButton(title: "稍后登录", icon: "forward") {
+                            dismiss()
+                        }
+                    }
                 }
             }
         }

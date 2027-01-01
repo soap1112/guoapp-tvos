@@ -173,7 +173,7 @@ enum HongguoSyncLogic {
     /// （guoapp2 1.0.45 的坑：拿纯数字正则校验复合 ID，进度上报被静默跳过。）
     static func vid(fromEpisodeID episodeID: String) -> String? {
         let text = episodeID.trimmingCharacters(in: .whitespaces)
-        let vid = text.contains(":") ? String(text.split(separator: ":").last ?? "") : text
+        let vid = text.contains(":") ? String(text.split(separator: ":", omittingEmptySubsequences: false).last ?? "") : text
         guard (1...30).contains(vid.count),
               vid.allSatisfy({ $0.isNumber && $0.isASCII }),
               vid.contains(where: { $0 != "0" })
