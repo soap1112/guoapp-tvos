@@ -213,7 +213,7 @@ private struct PlayerScreen: View {
     private var drama: Drama { session.drama }
     private var episodes: [Episode] { session.episodes }
 
-    var body: some View {
+    private var renderedPlayer: some View {
         ZStack {
             PlayerHostView(controller: controller)
                 .ignoresSafeArea()
@@ -304,6 +304,10 @@ private struct PlayerScreen: View {
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.18), value: controller.isBuffering)
         .onPlayPauseCommand { togglePause() }
         .background(PlayerMenuCommandBridge(isEnabled: activeSheet == nil, onMenu: handleExitCommand))
+    }
+
+    var body: some View {
+        renderedPlayer
         .sheet(item: $activeSheet, onDismiss: {
             revealControls()
             DispatchQueue.main.async { restoreFocus(forControlsVisible: true, force: true) }
