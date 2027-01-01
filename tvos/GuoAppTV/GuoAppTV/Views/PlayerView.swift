@@ -327,7 +327,7 @@ private struct PlayerScreen: View {
         .onChange(of: controls.visible) { visible in
             restoreFocus(forControlsVisible: visible, force: true)
         }
-        .onChange(of: focus) { focusChanged($0) }
+        .onChange(of: focus) { _, newFocus in focusChanged(newFocus) }
         .onChange(of: scenePhase) { phase in
             if phase == .inactive || phase == .background {
                 session.saveProgress(reportToCloud: true)
