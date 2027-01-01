@@ -90,6 +90,8 @@
 		A100000000000000000000FD /* PlayerController+Worker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000FE /* PlayerController+Worker.swift */; };
 		A100000000000000000000FF /* DiskCacheCleaner.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000100 /* DiskCacheCleaner.swift */; };
 		A10000000000000000000101 /* TVPosterImage.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000102 /* TVPosterImage.swift */; };
+		A10000000000000000000103 /* ReservationsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000104 /* ReservationsView.swift */; };
+		A10000000000000000000105 /* FavoritesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000106 /* FavoritesView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -180,6 +182,8 @@
 		A100000000000000000000FE /* PlayerController+Worker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlayerController+Worker.swift"; sourceTree = "<group>"; };
 		A10000000000000000000100 /* DiskCacheCleaner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiskCacheCleaner.swift; sourceTree = "<group>"; };
 		A10000000000000000000102 /* TVPosterImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVPosterImage.swift; sourceTree = "<group>"; };
+		A10000000000000000000104 /* ReservationsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReservationsView.swift; sourceTree = "<group>"; };
+		A10000000000000000000106 /* FavoritesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavoritesView.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -273,6 +277,8 @@
 			isa = PBXGroup;
 			children = (
 				A10000000000000000000102 /* TVPosterImage.swift */,
+				A10000000000000000000104 /* ReservationsView.swift */,
+				A10000000000000000000106 /* FavoritesView.swift */,
 				A100000000000000000000FE /* PlayerController+Worker.swift */,
 				A100000000000000000000FC /* PlaybackSettingsSection.swift */,
 				A100000000000000000000FA /* HongguoAccountSection.swift */,
@@ -466,6 +472,8 @@
 				A100000000000000000000C5 /* GatewayRevival.swift in Sources */,
 				A100000000000000000000F1 /* HongguoSync.swift in Sources */,
 				A10000000000000000000101 /* TVPosterImage.swift in Sources */,
+				A10000000000000000000103 /* ReservationsView.swift in Sources */,
+				A10000000000000000000105 /* FavoritesView.swift in Sources */,
 				A100000000000000000000FF /* DiskCacheCleaner.swift in Sources */,
 				A100000000000000000000FD /* PlayerController+Worker.swift in Sources */,
 				A100000000000000000000FB /* PlaybackSettingsSection.swift in Sources */,

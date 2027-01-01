@@ -147,13 +147,13 @@ extension PlayerController {
         if showsDiagnostics { updateDebugInfo(snapshot: snapshot) }
     }
 
-    private func refreshProgress() {
-        tick()
-    }
+    private func refreshProgress() { tick() }
 
     func updateProgress(_ snapshot: PlaybackProgress, notify: Bool) {
         let buffering = snapshot.duration <= 0
         if buffering != isBuffering { isBuffering = buffering }
+        if snapshot.duration > 0 { lastValidProgress = snapshot }
+        else if lastValidProgress.duration > 0 { return }
         guard snapshot != progressModel.progress else { return }
         progressModel.progress = snapshot
         if notify { onProgress?(snapshot) }

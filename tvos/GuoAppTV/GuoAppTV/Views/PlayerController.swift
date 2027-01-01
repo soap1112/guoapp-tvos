@@ -21,6 +21,7 @@ import os
 final class PlayerController: NSObject, ObservableObject {
     let progressModel = PlaybackProgressModel()
     var progress: PlaybackProgress { progressModel.progress }
+    var lastValidProgress = PlaybackProgress(position: 0, duration: 0)
     /// 是否正在起播缓冲（duration <= 0）：仅在出画/重置时切换，不每秒触发重绘。
     @Published var isBuffering = true
     /// 临时诊断面板内容：播放状态、音视频编码、硬解、解密、播放地址。
@@ -143,6 +144,7 @@ final class PlayerController: NSObject, ObservableObject {
 
     func play(plan: PlaybackPlan, start: Double, danmakuEnabled: Bool, speed: Double = 1.0, enhancement: Bool = false) {
         guard !stopped else { return }
+        lastValidProgress = PlaybackProgress(position: 0, duration: 0)
         guard surface != nil else {
             pendingPlay = (plan, start, danmakuEnabled, speed, enhancement)
             debugInfo = "正在加载…"
@@ -153,6 +155,7 @@ final class PlayerController: NSObject, ObservableObject {
 
     func stop() {
         stopped = true
+        lastValidProgress = PlaybackProgress(position: 0, duration: 0)
         playbackGeneration += 1
         let generation = playbackGeneration
         latestPlaybackGeneration.withLock { $0 = generation }
@@ -302,6 +305,7 @@ final class PlayerController: NSObject, ObservableObject {
     // MARK: - 播放启动
 
     private func startPlayback(plan: PlaybackPlan, start: Double, danmakuEnabled: Bool, speed: Double = 1.0, enhancement: Bool = false) {
+        lastValidProgress = PlaybackProgress(position: 0, duration: 0)
         danmaku.configure(plan: plan, enabled: danmakuEnabled)
         playbackGeneration += 1
         let generation = playbackGeneration

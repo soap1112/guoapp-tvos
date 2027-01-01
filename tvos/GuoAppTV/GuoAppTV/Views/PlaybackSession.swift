@@ -237,8 +237,9 @@ final class PlaybackSession: ObservableObject, Identifiable {
 
     func handleEnded() {
         guard plan != nil else { return }
-        let pos = controller.progress.position
-        let dur = controller.progress.duration
+        let effectiveProgress = controller.progress.duration > 0 ? controller.progress : controller.lastValidProgress
+        let pos = effectiveProgress.position
+        let dur = effectiveProgress.duration
         let premature = PlaybackRules.isPrematureEOF(position: pos, duration: dur)
         DiagnosticLog.record("session eof epIndex=\(currentIndex) pos=\(Int(pos)) dur=\(Int(dur)) premature=\(premature)")
         if premature {

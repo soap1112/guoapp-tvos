@@ -221,6 +221,199 @@ struct TVPosterCard: View {
     }
 }
 
+// MARK: - 瀑布封面流
+
+/// 按原始顺序轮流把内容分配到各列。给封面留出边距，避免焦点放大时被相邻内容裁切。
+struct TVWaterfallCoverGrid<Item, Content: View>: View {
+    let items: [Item]
+    let columns: Int
+    let spacing: CGFloat
+    let content: (Item, Int) -> Content
+
+    init(
+        items: [Item],
+        columns: Int = 5,
+        spacing: CGFloat = 32,
+        @ViewBuilder content: @escaping (Item, Int) -> Content
+    ) {
+        self.items = items
+        self.columns = max(columns, 1)
+        self.spacing = spacing
+        self.content = content
+    }
+
+    /// 交错的海报比例；调用方将其传给 TVWaterfallPosterCard(aspectRatio:)。
+    static func aspectRatio(for index: Int) -> CGFloat {
+        [0.64, 0.72, 0.68, 0.70, 0.66][index % 5]
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: spacing) {
+            ForEach(0..<columns, id: \.self) { column in
+                LazyVStack(spacing: spacing) {
+                    ForEach(Array(items.enumerated().filter { $0.offset % columns == column }), id: \.offset) { index, item in
+                        content(item, index)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .top)
+            }
+        }
+        .padding(28)
+    }
+}
+
+private actor PosterFavoriteCountCache {
+    static let shared = PosterFavoriteCountCache()
+    private var values: [String: String] = [:]
+    private var inFlight: [String: Task<String?, Never>] = [:]
+
+    func value(for drama: Drama) async -> String? {
+        if let value = values[drama.id] { return value }
+        if let task = inFlight[drama.id] { return await task.value }
+
+        let task = Task { () -> String? in
+            guard let completed = try? await CoreClient.shared.metadata(drama: drama) else { return nil }
+            return Self.label(for: completed)
+        }
+        inFlight[drama.id] = task
+        let value = await task.value
+        inFlight[drama.id] = nil
+        if let value { values[drama.id] = value }
+        return value
+    }
+
+    private static func label(for drama: Drama) -> String? {
+        if let heat = DramaMetadata.heatLabel(drama.heat) {
+            return heat.replacingOccurrences(of: "热度", with: "收藏")
+        }
+        let views = drama.views.trimmingCharacters(in: .whitespacesAndNewlines)
+        return views.isEmpty ? nil : "收藏 \(views)"
+    }
+}
+
+/// 带收藏量信息的瀑布流海报卡片。
+struct TVWaterfallPosterCard: View {
+    let drama: Drama
+    var subtitle: String? = nil
+    var badge: String? = nil
+    var progress: Double? = nil
+    var isLoading: Bool = false
+    var aspectRatio: CGFloat = 0.68
+    var favoriteCountOverride: String? = nil
+    var onSelect: (() -> Void)? = nil
+
+    @FocusState private var focused: Bool
+    @Environment(\.onPosterFocus) private var onPosterFocus
+    @State private var fetchedFavoriteCount: String?
+
+    var body: some View {
+        Group {
+            if let onSelect {
+                Button(action: onSelect) {
+                    cardContent
+                }
+            } else {
+                NavigationLink(value: drama) {
+                    cardContent
+                }
+            }
+        }
+        .buttonStyle(TVPressButtonStyle())
+        .focused($focused)
+        .tvFocusEffect(focused: focused, scale: TVTheme.focusScale, cornerRadius: TVTheme.posterRadius, stroke: false)
+        .zIndex(focused ? 1 : 0)
+        .onChange(of: focused) { isFocused in
+            if isFocused { onPosterFocus?.perform(drama) }
+        }
+        .task(id: drama.id) {
+            guard favoriteCountOverride == nil, localFavoriteCount == nil else { return }
+            fetchedFavoriteCount = await PosterFavoriteCountCache.shared.value(for: drama)
+        }
+    }
+
+    private var cardContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            poster
+                .aspectRatio(max(aspectRatio, 0.1), contentMode: .fit)
+            Text(drama.title)
+                .font(.system(size: TVTheme.TextSize.caption, weight: .bold))
+                .foregroundColor(TVTheme.textPrimary)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, minHeight: 52, alignment: .topLeading)
+            if let subtitle, !subtitle.isEmpty {
+                Text(subtitle)
+                    .font(.system(size: TVTheme.TextSize.caption2))
+                    .foregroundColor(TVTheme.textSecondary)
+                    .lineLimit(1)
+            }
+            if let progress, progress > 0.005 {
+                TVProgressBar(fraction: progress).frame(height: 5)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    private var localFavoriteCount: String? {
+        if let heat = DramaMetadata.heatLabel(drama.heat) {
+            return heat.replacingOccurrences(of: "热度", with: "收藏")
+        }
+        let views = drama.views.trimmingCharacters(in: .whitespacesAndNewlines)
+        return views.isEmpty ? nil : "收藏 \(views)"
+    }
+
+    private var displayedFavoriteCount: String {
+        favoriteCountOverride ?? localFavoriteCount ?? fetchedFavoriteCount ?? "收藏 --"
+    }
+
+    private var poster: some View {
+        TVPosterImage(drama: drama)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipShape(RoundedRectangle(cornerRadius: TVTheme.posterRadius, style: .continuous))
+            .overlay(alignment: .bottom) {
+                LinearGradient(colors: [.clear, .black.opacity(0.78)], startPoint: .center, endPoint: .bottom)
+                    .frame(height: 76)
+                    .clipShape(RoundedRectangle(cornerRadius: TVTheme.posterRadius, style: .continuous))
+                    .overlay(alignment: .bottomLeading) {
+                        Text(displayedFavoriteCount)
+                            .font(.system(size: TVTheme.TextSize.caption2, weight: .semibold))
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(Color.black.opacity(0.48)))
+                            .padding(10)
+                    }
+            }
+            .overlay(alignment: .topTrailing) {
+                if let badge {
+                    Text(badge)
+                        .font(.system(size: TVTheme.TextSize.caption2, weight: .bold))
+                        .foregroundColor(TVTheme.textPrimary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(TVTheme.accent))
+                        .padding(10)
+                } else if drama.episodes > 0 {
+                    Text("\(drama.episodes)集")
+                        .font(.system(size: TVTheme.TextSize.caption2, weight: .bold))
+                        .foregroundColor(TVTheme.textPrimary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.62)))
+                        .padding(10)
+                }
+            }
+            .overlay {
+                if isLoading {
+                    ZStack {
+                        Color.black.opacity(0.45)
+                        ProgressView()
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: TVTheme.posterRadius, style: .continuous))
+                }
+            }
+    }
+}
+
 // MARK: - 海报网格
 
 /// 海报网格：首页目录 / 搜索结果共用。

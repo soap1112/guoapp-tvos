@@ -116,7 +116,7 @@ struct FeedHeroView: View {
         // 切到别的标签时立刻停（不等页面消失的回调，免得推荐的声音再响一两秒）；切回来再起播。
         .onReceive(NotificationCenter.default.publisher(for: .tabSelectionChanged)) { note in
             guard let index = note.object as? Int else { return }
-            if index == KeepAliveTabBarController.feedTabIndex {
+            if index == -1 {
                 startHero()
             } else {
                 stopHero()

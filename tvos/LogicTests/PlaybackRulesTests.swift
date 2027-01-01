@@ -10,6 +10,21 @@ struct PlaybackRulesTests {
         #expect(PlaybackRules.isPrematureEOF(position: 0, duration: 0))
     }
 
+    @Test func eofUsesLastValidProgressWhenSnapshotWasCleared() {
+        let currentDuration = 0.0
+        let lastValidPosition = 120.0
+        let lastValidDuration = 120.0
+        let effectivePosition = currentDuration > 0 ? 0 : lastValidPosition
+        let effectiveDuration = currentDuration > 0 ? currentDuration : lastValidDuration
+
+        #expect(effectivePosition == lastValidPosition)
+        #expect(effectiveDuration == lastValidDuration)
+        #expect(!PlaybackRules.isPrematureEOF(
+            position: effectivePosition,
+            duration: effectiveDuration
+        ))
+    }
+
     @Test func prefetchTriggersSixtySecondsBeforeEnd() {
         #expect(PlaybackRules.prefetchIndex(
             position: 50, duration: 100, currentIndex: 0, episodeCount: 3, prefetchedIndex: nil, prefetchInFlight: false

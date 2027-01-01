@@ -1,10 +1,25 @@
 import Foundation
 
+enum ContinueWatchingThreshold: Int, CaseIterable, Identifiable, Hashable {
+    case two = 2
+    case ten = 10
+    case thirty = 30
+    case fifty = 50
+    case hundred = 100
+
+    var id: Int { rawValue }
+    var title: String { "看过\(rawValue)集" }
+}
+
 /// 一部剧的观看状态：给「继续观看」卡片、「我的追剧」海报生成文案与整部剧进度。
 /// totalEpisodes ≤ 0 表示总集数未知（目录接口没给），此时不显示「共 M 集」、也不判定看完。
 struct WatchStatus: Equatable, Sendable {
     /// 视为看完的单集进度阈值。
     static let finishedThreshold = 0.99
+
+    static func matches(watchedEpisode: Int, threshold: ContinueWatchingThreshold) -> Bool {
+        watchedEpisode >= threshold.rawValue
+    }
 
     let latestEpisode: Int?
     /// 最近一集的播放进度（0…1）。
