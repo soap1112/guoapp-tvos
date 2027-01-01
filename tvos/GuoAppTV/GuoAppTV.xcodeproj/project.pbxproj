@@ -177,7 +177,7 @@
 		A100000000000000000000F8 /* AccountKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountKeychain.swift; sourceTree = "<group>"; };
 		A100000000000000000000FA /* HongguoAccountSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HongguoAccountSection.swift; sourceTree = "<group>"; };
 		A100000000000000000000FC /* PlaybackSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSettingsSection.swift; sourceTree = "<group>"; };
-		A100000000000000000000FE /* PlayerController+Worker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerController+Worker.swift; sourceTree = "<group>"; };
+		A100000000000000000000FE /* PlayerController+Worker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "PlayerController+Worker.swift"; sourceTree = "<group>"; };
 		A10000000000000000000100 /* DiskCacheCleaner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DiskCacheCleaner.swift; sourceTree = "<group>"; };
 		A10000000000000000000102 /* TVPosterImage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TVPosterImage.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
