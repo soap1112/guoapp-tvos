@@ -86,6 +86,7 @@
 		A100000000000000000000F5 /* HongguoSyncLogic.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000F6 /* HongguoSyncLogic.swift */; };
 		A100000000000000000000F7 /* AccountKeychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000F8 /* AccountKeychain.swift */; };
 		A100000000000000000000F9 /* HongguoAccountSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000FA /* HongguoAccountSection.swift */; };
+		A100000000000000000000FB /* PlaybackSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000000000000000000FC /* PlaybackSettingsSection.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -172,6 +173,7 @@
 		A100000000000000000000F6 /* HongguoSyncLogic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Logic/HongguoSyncLogic.swift; sourceTree = "<group>"; };
 		A100000000000000000000F8 /* AccountKeychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountKeychain.swift; sourceTree = "<group>"; };
 		A100000000000000000000FA /* HongguoAccountSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HongguoAccountSection.swift; sourceTree = "<group>"; };
+		A100000000000000000000FC /* PlaybackSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSettingsSection.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -263,6 +265,7 @@
 		A10000000000000000000005 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				A100000000000000000000FC /* PlaybackSettingsSection.swift */,
 				A100000000000000000000FA /* HongguoAccountSection.swift */,
 				A10000000000000000000025 /* ContentView.swift */,
 				A10000000000000000000026 /* HomeView.swift */,
@@ -453,6 +456,7 @@
 				A100000000000000000000C3 /* DiagnosticLog.swift in Sources */,
 				A100000000000000000000C5 /* GatewayRevival.swift in Sources */,
 				A100000000000000000000F1 /* HongguoSync.swift in Sources */,
+				A100000000000000000000FB /* PlaybackSettingsSection.swift in Sources */,
 				A100000000000000000000F9 /* HongguoAccountSection.swift in Sources */,
 				A100000000000000000000F7 /* AccountKeychain.swift in Sources */,
 				A100000000000000000000F3 /* HongguoLoginView.swift in Sources */,

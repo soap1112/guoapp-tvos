@@ -90,4 +90,17 @@ struct DanmakuLayoutTests {
         #expect(layout.submit([("d", 90)], now: 3.0).isEmpty)
         #expect(lanes(layout.drain(now: 5.0)) == ["d": 0])
     }
+
+    /// 动态收缩到 1 行后不再分配高轨，且保留第 0 轨冷却时间；再扩展回多行后立即可用新轨。
+    @Test func setLanesClampsToOneAndPreservesCooldown() {
+        var layout = layout(lanes: 3)
+        #expect(lanes(layout.submit([("a", 90)], now: 0)) == ["a": 0])
+        layout.setLanes(0)
+        #expect(layout.lanes == 1)
+        // 第 0 轨仍在冷却中，新弹幕不能立即重叠放到第 0 轨或高轨。
+        #expect(layout.submit([("b", 90)], now: 0.2).isEmpty)
+        layout.setLanes(2)
+        #expect(layout.lanes == 2)
+        #expect(lanes(layout.drain(now: 0.2)) == ["b": 1])
+    }
 }

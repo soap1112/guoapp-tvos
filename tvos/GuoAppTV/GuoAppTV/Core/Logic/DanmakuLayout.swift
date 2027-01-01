@@ -14,7 +14,7 @@ struct DanmakuLayout {
         let lane: Int
     }
 
-    let lanes: Int
+    private(set) var lanes: Int
     let speed: Double
     let gap: Double
     let maxWait: Double
@@ -32,13 +32,26 @@ struct DanmakuLayout {
         lanes: Int = 6, speed: Double = 240, gap: Double = 48, maxWait: Double = 2, maxWaiting: Int = 24,
         screenWidth: Double = 1920
     ) {
-        self.lanes = lanes
+        let clampedLanes = max(1, lanes)
+        self.lanes = clampedLanes
         self.speed = speed
         self.gap = gap
         self.maxWait = maxWait
         self.maxWaiting = maxWaiting
         self.screenWidth = screenWidth
-        freeAt = Array(repeating: 0, count: lanes)
+        freeAt = Array(repeating: 0, count: clampedLanes)
+    }
+
+    /// 更新最大行数：保留已有轨道的冷却时间，避免缩小或放大时重叠。
+    mutating func setLanes(_ newLanes: Int) {
+        let clamped = max(1, newLanes)
+        guard clamped != lanes else { return }
+        lanes = clamped
+        if freeAt.count < clamped {
+            freeAt.append(contentsOf: repeatElement(0, count: clamped - freeAt.count))
+        } else if freeAt.count > clamped {
+            freeAt.removeLast(freeAt.count - clamped)
+        }
     }
 
     /// 从右边进屏到左边完全出屏要飘多久。
@@ -53,18 +66,30 @@ struct DanmakuLayout {
 
     /// 新来的弹幕排到队尾（同一句还在屏上或已在排队的跳过），返回现在就能放上的（先放排得早的）。
     mutating func submit(_ comments: [(text: String, width: Double)], now: Double) -> [Placement] {
+        submit(comments, now: now, text: { $0.text }, width: { $0.width })
+    }
+
+    mutating func submit<Comment>(
+        _ comments: [Comment], now: Double, text: (Comment) -> String, width: (Comment) -> Double
+    ) -> [Placement] {
         dropExpired(now: now)
-        for comment in comments where waiting.count < maxWaiting {
-            let onScreen = (onScreenUntil[comment.text] ?? 0) > now
-            guard !onScreen, !waiting.contains(where: { $0.text == comment.text }) else { continue }
-            waiting.append((comment.text, comment.width, now))
+        for comment in comments {
+            guard waiting.count < maxWaiting else { break }
+            let message = text(comment)
+            let onScreen = (onScreenUntil[message] ?? 0) > now
+            guard !onScreen, !waiting.contains(where: { $0.text == message }) else { continue }
+            waiting.append((message, width(comment), now))
         }
-        return drain(now: now)
+        return placeWaiting(now: now)
     }
 
     /// 排队的弹幕再放一次：等太久的丢掉，其余按顺序放进空出来的行。
     mutating func drain(now: Double) -> [Placement] {
         dropExpired(now: now)
+        return placeWaiting(now: now)
+    }
+
+    private mutating func placeWaiting(now: Double) -> [Placement] {
         var placed: [Placement] = []
         while let next = waiting.first, let lane = freeAt.firstIndex(where: { $0 <= now }) {
             waiting.removeFirst()
