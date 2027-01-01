@@ -327,20 +327,7 @@ private struct PlayerScreen: View {
         .onChange(of: controls.visible) { visible in
             restoreFocus(forControlsVisible: visible, force: true)
         }
-        .onChange(of: focus) { newFocus in
-            if newFocus == nil {
-                guard !isForcingFocusRecovery, focusRecoveryAttempts < 2 else { return }
-                restoreFocus(forControlsVisible: controls.visible, force: false)
-                return
-            }
-            if isFocusAligned(newFocus, controlsVisible: controls.visible) {
-                focusRecoveryTask?.cancel()
-                focusRecoveryTask = nil
-                isForcingFocusRecovery = false
-                focusRecoveryAttempts = 0
-            }
-            if controls.visible { revealControls() }
-        }
+        .onChange(of: focus, perform: focusChanged)
         .onChange(of: scenePhase) { phase in
             if phase == .inactive || phase == .background {
                 session.saveProgress(reportToCloud: true)
@@ -379,6 +366,21 @@ private struct PlayerScreen: View {
     private var episodeSubtitle: String {
         guard episodes.indices.contains(session.currentIndex) else { return "" }
         return "第 \(episodes[session.currentIndex].number) 集 · 共 \(episodes.count) 集"
+    }
+
+    private func focusChanged(_ newFocus: PlayerFocus?) {
+        if newFocus == nil {
+            guard !isForcingFocusRecovery, focusRecoveryAttempts < 2 else { return }
+            restoreFocus(forControlsVisible: controls.visible, force: false)
+            return
+        }
+        if isFocusAligned(newFocus, controlsVisible: controls.visible) {
+            focusRecoveryTask?.cancel()
+            focusRecoveryTask = nil
+            isForcingFocusRecovery = false
+            focusRecoveryAttempts = 0
+        }
+        if controls.visible { revealControls() }
     }
 
     private func revealControls() {
