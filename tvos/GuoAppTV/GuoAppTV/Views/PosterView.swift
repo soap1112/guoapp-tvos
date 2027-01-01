@@ -36,64 +36,8 @@ actor PosterCache {
         return result
     }
 
-    /// 预先加载即将出现的封面（低优先级、依次加载、失败忽略）；已在内存或正在加载的跳过。
-    nonisolated func prefetch(_ dramas: [Drama], maxPixelSize: Int) {
-        guard !dramas.isEmpty else { return }
-        Task(priority: .utility) {
-            for drama in dramas {
-                _ = await image(for: drama, maxPixelSize: maxPixelSize)
-            }
-        }
-    }
-
     private static func key(_ drama: Drama, _ maxPixelSize: Int) -> String {
         "\(drama.id)\0\(drama.cover)\0\(maxPixelSize)"
-    }
-}
-
-// MARK: - 海报图
-
-/// 海报图：加载、占位与淡入过渡（海报卡片 / 详情页共用）。
-/// 固定 2:3 宽高比，占位态显示剧名；加载完成后淡入，不拉伸不裁切比例。
-struct TVPosterImage: View {
-    let drama: Drama
-    /// 显示时的最长边（pt）：默认按海报 420 高 × 焦点放大 1.10；详情页海报 300×450 也在此内。
-    var maxPointSize: CGFloat = 462
-    @State private var image: UIImage?
-    @Environment(\.displayScale) private var displayScale
-
-    var body: some View {
-        ZStack {
-            Rectangle().fill(TVTheme.surface)
-            if image == nil {
-                VStack(spacing: 10) {
-                    Image(systemName: "photo")
-                        .font(.system(size: 34, weight: .medium))
-                        .foregroundColor(TVTheme.textTertiary)
-                    Text(drama.title)
-                        .font(.system(size: TVTheme.TextSize.caption2))
-                        .foregroundColor(TVTheme.textSecondary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(3)
-                        .padding(.horizontal, 14)
-                }
-            } else if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(2 / 3, contentMode: .fill)
-                    .transition(.opacity)
-            }
-        }
-        .aspectRatio(2 / 3, contentMode: .fit)
-        .clipped()
-        .animation(.easeIn(duration: 0.25), value: image != nil)
-        .task(id: "\(drama.id)\0\(drama.cover)\0\(pixelSize)") {
-            image = await PosterCache.shared.image(for: drama, maxPixelSize: pixelSize)
-        }
-    }
-
-    private var pixelSize: Int {
-        ImageDownsampler.maxPixelSize(forPoints: maxPointSize, scale: displayScale)
     }
 }
 

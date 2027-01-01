@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 // MARK: - 应用状态
 
@@ -61,9 +62,13 @@ private struct PersistedState: Codable {
 @MainActor
 final class Store: ObservableObject {
     @Published private(set) var follows: [FollowedDrama] = []
-    @Published private(set) var progress: [WatchProgress] = []
+    @Published private(set) var progress: [WatchProgress] = [] {
+        didSet { rebuildProgressIndexes() }
+    }
     /// 本地删过的红果观看记录：云端合并时不复活（云端更新时间比墓碑新时才复活）。
     @Published private(set) var hongguoHiddenHistory: [String: Int64] = [:]
+    private var latestByDrama: [String: WatchProgress] = [:]
+    private var progressByEpisodeKey: [String: WatchProgress] = [:]
 
     /// 追剧开关变更后回调（红果云端收藏写回挂在这里，HongguoSync 设置）；
     /// added 为变更后的追剧状态。所有追剧入口都走 toggleFollow，
@@ -71,6 +76,22 @@ final class Store: ObservableObject {
     var onFollowChanged: (@MainActor (Drama, Bool) -> Void)?
 
     private let file: URL
+    private let persistQueue = DispatchQueue(label: "com.duanju.guoapp.tv.store-persist", qos: .utility)
+    private var persistWorkItem: DispatchWorkItem?
+    private var lifecycleObservers: [NSObjectProtocol] = []
+    private var persistenceProtected = false
+    private var hasUnsavedChanges = false
+    private var persistGeneration = 0
+
+    private func rebuildProgressIndexes() {
+        latestByDrama.removeAll(keepingCapacity: true)
+        progressByEpisodeKey.removeAll(keepingCapacity: true)
+        for entry in progress {
+            progressByEpisodeKey[entry.episodeKey] = entry
+            if let current = latestByDrama[entry.drama.id], current.updatedAt >= entry.updatedAt { continue }
+            latestByDrama[entry.drama.id] = entry
+        }
+    }
 
     init() {
         // 与核心目录同理：tvOS 真机上 Application Support 只读，
@@ -80,22 +101,94 @@ final class Store: ObservableObject {
         ).first ?? FileManager.default.temporaryDirectory
         file = directory.appendingPathComponent("tv-state.json")
         load()
+        installLifecycleObservers()
+    }
+
+    private func installLifecycleObservers() {
+        let center = NotificationCenter.default
+        let names = [UIApplication.willResignActiveNotification, UIApplication.willTerminateNotification]
+        for name in names {
+            lifecycleObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.flushPersist() }
+            })
+        }
     }
 
     private func load() {
-        guard let data = try? Data(contentsOf: file) else { return }
-        guard let state = try? JSONDecoder().decode(PersistedState.self, from: data) else { return }
-        follows = state.follows
-        progress = state.progress
-        hongguoHiddenHistory = state.hongguoHiddenHistory ?? [:]
+        guard FileManager.default.fileExists(atPath: file.path) else { return }
+        do {
+            let state = try JSONDecoder().decode(PersistedState.self, from: Data(contentsOf: file))
+            follows = state.follows
+            progress = state.progress
+            hongguoHiddenHistory = state.hongguoHiddenHistory ?? [:]
+        } catch {
+            DiagnosticLog.record("store load failed: \(error.localizedDescription)")
+            let backup = file.deletingLastPathComponent().appendingPathComponent("tv-state.corrupted.json")
+            do {
+                guard !FileManager.default.fileExists(atPath: backup.path) else {
+                    throw CocoaError(.fileWriteFileExists)
+                }
+                try FileManager.default.copyItem(at: file, to: backup)
+                DiagnosticLog.record("store corrupted file backed up: \(backup.lastPathComponent)")
+            } catch {
+                persistenceProtected = true
+                DiagnosticLog.record("store corrupted file backup failed: \(error.localizedDescription); writes protected")
+            }
+        }
     }
 
     private func persist() {
+        hasUnsavedChanges = true
+        persistGeneration += 1
+        persistWorkItem?.cancel()
+        let item = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.writeSnapshot(sync: false) }
+        }
+        persistWorkItem = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: item)
+    }
+
+    private func flushPersist() {
+        guard hasUnsavedChanges else {
+            persistQueue.sync {}
+            return
+        }
+        persistWorkItem?.cancel()
+        persistWorkItem = nil
+        writeSnapshot(sync: true)
+    }
+
+    private func writeSnapshot(sync: Bool) {
+        persistWorkItem = nil
+        guard hasUnsavedChanges, !persistenceProtected else { return }
         let state = PersistedState(
             follows: follows, progress: progress, hongguoHiddenHistory: hongguoHiddenHistory
         )
-        guard let data = try? JSONEncoder().encode(state) else { return }
-        try? data.write(to: file, options: .atomic)
+        let target = file
+        let generation = persistGeneration
+        let work = { () -> Bool in
+            do {
+                let data = try JSONEncoder().encode(state)
+                try data.write(to: target, options: .atomic)
+                return true
+            } catch {
+                DiagnosticLog.record("store write failed: \(error.localizedDescription)")
+                return false
+            }
+        }
+        if sync {
+            if persistQueue.sync(execute: work), generation == persistGeneration {
+                hasUnsavedChanges = false
+            }
+        } else {
+            persistQueue.async { [weak self] in
+                let succeeded = work()
+                Task { @MainActor [weak self] in
+                    guard let self, succeeded, generation == self.persistGeneration else { return }
+                    self.hasUnsavedChanges = false
+                }
+            }
+        }
     }
 
     // MARK: - 追剧更新
@@ -157,25 +250,17 @@ final class Store: ObservableObject {
 
     /// 某部剧的最新观看进度（任意分集）。
     func latestProgress(for dramaId: String) -> WatchProgress? {
-        progress.filter { $0.drama.id == dramaId }.max { $0.updatedAt < $1.updatedAt }
+        latestByDrama[dramaId]
     }
 
     /// 最近观看：每部剧只保留最新一条进度，按观看时间倒序。
     /// 与 iOS 端 history 行为一致（按 drama 去重、按 updatedAt 倒序）。
     var recentHistory: [WatchProgress] {
-        var latest: [String: WatchProgress] = [:]
-        for entry in progress {
-            if let old = latest[entry.drama.id] {
-                if entry.updatedAt > old.updatedAt { latest[entry.drama.id] = entry }
-            } else {
-                latest[entry.drama.id] = entry
-            }
-        }
-        return latest.values.sorted { $0.updatedAt > $1.updatedAt }
+        latestByDrama.values.sorted { $0.updatedAt > $1.updatedAt }
     }
 
     func progress(for dramaId: String, episode: Int) -> WatchProgress? {
-        progress.first { $0.drama.id == dramaId && $0.episode == episode }
+        progressByEpisodeKey["\(dramaId)#\(episode)"]
     }
 
     func saveProgress(_ entry: WatchProgress) {

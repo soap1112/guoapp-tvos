@@ -22,6 +22,7 @@ struct ContentView: View {
         }
         .task {
             DiagnosticLog.record("launch")
+            Task.detached(priority: .utility) { DiskCacheCleaner.clean() }
             await appState.bootstrap()
             // 核心起来后再查红果登录态：已登录就同步一轮（历史合并/收藏/预约/存量推送）。
             if appState.initialized {
