@@ -1,6 +1,7 @@
 import Foundation
 
 enum ContinueWatchingThreshold: Int, CaseIterable, Identifiable, Hashable {
+    case all = 0
     case two = 2
     case ten = 10
     case thirty = 30
@@ -8,7 +9,27 @@ enum ContinueWatchingThreshold: Int, CaseIterable, Identifiable, Hashable {
     case hundred = 100
 
     var id: Int { rawValue }
-    var title: String { "看过\(rawValue)集" }
+
+    var title: String {
+        switch self {
+        case .all: return "全部"
+        default: return "看过\(rawValue)集"
+        }
+    }
+
+    var emptyTitle: String {
+        switch self {
+        case .all: return "暂无观看记录"
+        default: return "暂无\(title)的剧"
+        }
+    }
+
+    var emptyMessage: String {
+        switch self {
+        case .all: return "播放过的短剧会显示在这里"
+        default: return "继续观看达到所选集数的短剧会显示在这里"
+        }
+    }
 }
 
 /// 一部剧的观看状态：给「继续观看」卡片、「我的追剧」海报生成文案与整部剧进度。
@@ -18,7 +39,7 @@ struct WatchStatus: Equatable, Sendable {
     static let finishedThreshold = 0.99
 
     static func matches(watchedEpisode: Int, threshold: ContinueWatchingThreshold) -> Bool {
-        watchedEpisode >= threshold.rawValue
+        threshold == .all || watchedEpisode >= threshold.rawValue
     }
 
     let latestEpisode: Int?

@@ -141,8 +141,8 @@ struct MyListView: View {
             if history.isEmpty {
                 TVStatusView(
                     icon: "clock.arrow.circlepath",
-                    title: "暂无\(selectedThreshold.title)的剧",
-                    message: "继续观看达到所选集数的短剧会显示在这里",
+                    title: selectedThreshold.emptyTitle,
+                    message: selectedThreshold.emptyMessage,
                     expands: false
                 )
                 .frame(maxWidth: .infinity)

@@ -46,6 +46,15 @@ struct WatchStatusTests {
         #expect(status.seriesFraction.isFinite)
         #expect(abs(status.seriesFraction - 0.2) < 1e-9)
     }
+
+    @Test func continueWatchingThresholdMatching() {
+        #expect(ContinueWatchingThreshold.allCases.first == .all)
+        #expect(ContinueWatchingThreshold.all.title == "全部")
+        #expect(ContinueWatchingThreshold.all.emptyTitle == "暂无观看记录")
+        #expect(WatchStatus.matches(watchedEpisode: 1, threshold: .all))
+        #expect(!WatchStatus.matches(watchedEpisode: 1, threshold: .two))
+        #expect(WatchStatus.matches(watchedEpisode: 2, threshold: .two))
+    }
 }
 
 /// 红果榜单来自官网榜单页，那里每部剧只列出前几集的预告（episodeVids，通常 3 个），
